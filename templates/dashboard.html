@@ -229,7 +229,6 @@
   <button data-tab="messages" data-i18n="nav_messages">Mensagens</button>
   <button data-tab="settings" data-i18n="nav_settings">Configurações</button>
   <button data-tab="about" data-i18n="nav_about">Sobre</button>
-  <button data-tab="esp32log" data-i18n="nav_esp32log">Log ESP32</button>
 </nav>
 
 <main>
@@ -586,17 +585,6 @@
     </div>
   </section>
 
-  <section id="tab-esp32log" class="tab">
-    <div class="panel">
-      <h2 data-i18n="esp32log_title">Log ESP32 (ao vivo)</h2>
-      <p style="font-size:13px;opacity:.75" data-i18n="esp32log_hint">
-        Recebido por UDP direto do firmware do LU6JMF-10 (build 2.1.3-netlog ou
-        superior). Só aparece linha se o rádio estiver ligado, no WiFi, e
-        rodando essa build. Buffer local, zera se o dashboard reiniciar.
-      </p>
-      <pre id="esp32log-lines" style="max-height:60vh;overflow-y:auto;background:#0b1420;padding:10px;border-radius:6px;font-size:12px;line-height:1.5;white-space:pre-wrap;word-break:break-all;"></pre>
-    </div>
-  </section>
 
 </main>
 
@@ -656,9 +644,6 @@ const TRANSLATIONS = {
     txt_locate_fail: "Não consegui obter sua localização. Preencha manualmente.",
     settings_advanced: "Configuração avançada (portas, filtro)",
     nav_about: "Sobre", about_version_title: "Versão instalada",
-    nav_esp32log: "Log ESP32", esp32log_title: "Log ESP32 (ao vivo)",
-    esp32log_hint: "Recebido por UDP direto do firmware do LU6JMF-10 (build 2.1.3-netlog ou superior). Só aparece linha se o rádio estiver ligado, no WiFi, e rodando essa build. Buffer local, zera se o dashboard reiniciar.",
-    esp32log_empty: "(nada recebido ainda)",
     btn_check_updates: "Verificar atualizações", txt_checking_updates: "Verificando no GitHub...",
     txt_up_to_date: "Você já está na versão mais recente.", txt_update_available: "Nova versão disponível:",
     btn_download_update: "Baixar atualização",
@@ -701,7 +686,7 @@ const TRANSLATIONS = {
     map_last: "Último", map_no_phg: "sem PHG", map_too_far: "longe demais: fora das ondas (provável laço pela internet)",
     map_open_aprsfi: "abrir no aprs.fi", map_no_pos_tx: "Me ouviram direto, mas sem posição no banco:",
     map_legend_html: "<span class=\"map-dot\" style=\"background:#a855f7\"></span> roxo = ouvi direto <b>e</b> me ouviu direto.<br>As ondas vão, em cada direção, até a estação mais longe alcançada direto. O PHG é o alcance teórico declarado.<br>Clique numa estação para ver o alcance dela; passe o mouse para ver o resumo. O mapa de fundo (OpenStreetMap) precisa de internet.",
-    about_changes_html: "- Novo nome: APRS Plus (antes APRS Digipeater Dashboard), com logo novo<br>- Nova aba Mapa: estações no mapa e o alcance REAL em ondas — RX (quem você ouviu direto) e TX (quem ouviu você direto) — junto com o círculo do PHG<br>- TX contado do jeito certo: vale quem ouviu você PRIMEIRO; se o pacote chegou ao iGate por outro digi, conta esse digi, não o iGate<br>- Estações agrupadas quando o mapa está longe, para não virar bagunça; filtros de período (24 h, 7 dias, 30 dias, tudo)<br>- Na primeira vez que abre, copia suas configurações e histórico da pasta antiga (APRSDashboard), sem apagar nada",
+    about_changes_html: "- Novo nome: APRS Plus (antes APRS Digipeater Dashboard), com logo novo<br>- Nova aba Mapa: estações no mapa e o alcance REAL em ondas — RX (quem você ouviu direto) e TX (quem ouviu você direto) — junto com o círculo do PHG<br>- TX contado do jeito certo: vale quem ouviu você PRIMEIRO; se o pacote chegou ao iGate por outro digi, conta esse digi, não o iGate<br>- Estações agrupadas quando o mapa está longe, para não virar bagunça; filtros de período (24 h, 7 dias, 30 dias, tudo)<br>- Na primeira vez que abre, copia suas configurações e histórico da pasta antiga (APRSDashboard), sem apagar nada<br>- Aba Log ESP32 retirada (o firmware não envia mais esse log)",
   },
   es: {
     app_title: "APRS Plus",
@@ -752,9 +737,6 @@ const TRANSLATIONS = {
     txt_locate_fail: "No pude obtener tu ubicación. Completa manualmente.",
     settings_advanced: "Configuración avanzada (puertos, filtro)",
     nav_about: "Sobre", about_version_title: "Versión instalada",
-    nav_esp32log: "Log ESP32", esp32log_title: "Log ESP32 (en vivo)",
-    esp32log_hint: "Recibido por UDP directo del firmware del LU6JMF-10 (build 2.1.3-netlog o superior). Solo aparece línea si el radio está encendido, en WiFi, y corriendo esa build. Buffer local, se borra si el dashboard reinicia.",
-    esp32log_empty: "(nada recibido todavía)",
     btn_check_updates: "Buscar actualizaciones", txt_checking_updates: "Buscando en GitHub...",
     txt_up_to_date: "Ya tenés la última versión.", txt_update_available: "Nueva versión disponible:",
     btn_download_update: "Descargar actualización",
@@ -797,7 +779,7 @@ const TRANSLATIONS = {
     map_last: "Último", map_no_phg: "sin PHG", map_too_far: "demasiado lejos: fuera de las ondas (probable bucle por internet)",
     map_open_aprsfi: "abrir en aprs.fi", map_no_pos_tx: "Me escucharon directo, pero sin posición en la base:",
     map_legend_html: "<span class=\"map-dot\" style=\"background:#a855f7\"></span> violeta = escuché directo <b>y</b> me escuchó directo.<br>Las ondas llegan, en cada dirección, hasta la estación más lejana alcanzada directo. El PHG es el alcance teórico declarado.<br>Hacé clic en una estación para ver su alcance; pasá el mouse para ver el resumen. El mapa de fondo (OpenStreetMap) necesita internet.",
-    about_changes_html: "- Nuevo nombre: APRS Plus (antes APRS Digipeater Dashboard), con logo nuevo<br>- Nueva pestaña Mapa: estaciones en el mapa y el alcance REAL en ondas — RX (a quién escuchaste directo) y TX (quién te escuchó directo) — junto con el círculo del PHG<br>- TX contado correctamente: cuenta quién te escuchó PRIMERO; si el paquete llegó al iGate por otro digi, cuenta ese digi, no el iGate<br>- Estaciones agrupadas cuando el mapa está lejos, para que no sea un lío; filtros de período (24 h, 7 días, 30 días, todo)<br>- La primera vez que abre, copia tu configuración e historial de la carpeta anterior (APRSDashboard), sin borrar nada",
+    about_changes_html: "- Nuevo nombre: APRS Plus (antes APRS Digipeater Dashboard), con logo nuevo<br>- Nueva pestaña Mapa: estaciones en el mapa y el alcance REAL en ondas — RX (a quién escuchaste directo) y TX (quién te escuchó directo) — junto con el círculo del PHG<br>- TX contado correctamente: cuenta quién te escuchó PRIMERO; si el paquete llegó al iGate por otro digi, cuenta ese digi, no el iGate<br>- Estaciones agrupadas cuando el mapa está lejos, para que no sea un lío; filtros de período (24 h, 7 días, 30 días, todo)<br>- La primera vez que abre, copia tu configuración e historial de la carpeta anterior (APRSDashboard), sin borrar nada<br>- Pestaña Log ESP32 retirada (el firmware ya no envía ese log)",
   },
   en: {
     app_title: "APRS Plus",
@@ -848,9 +830,6 @@ const TRANSLATIONS = {
     txt_locate_fail: "Couldn't get your location. Fill it in manually.",
     settings_advanced: "Advanced settings (ports, filter)",
     nav_about: "About", about_version_title: "Installed version",
-    nav_esp32log: "ESP32 Log", esp32log_title: "ESP32 Log (live)",
-    esp32log_hint: "Received via UDP directly from the LU6JMF-10 firmware (build 2.1.3-netlog or newer). Only shows lines if the radio is powered, on WiFi, and running that build. Local buffer, clears if the dashboard restarts.",
-    esp32log_empty: "(nothing received yet)",
     btn_check_updates: "Check for updates", txt_checking_updates: "Checking GitHub...",
     txt_up_to_date: "You're already on the latest version.", txt_update_available: "New version available:",
     btn_download_update: "Download update",
@@ -893,7 +872,7 @@ const TRANSLATIONS = {
     map_last: "Last", map_no_phg: "no PHG", map_too_far: "too far: left out of the waves (likely an internet loop)",
     map_open_aprsfi: "open on aprs.fi", map_no_pos_tx: "Heard me directly, but no position in the database:",
     map_legend_html: "<span class=\"map-dot\" style=\"background:#a855f7\"></span> purple = heard directly <b>and</b> heard me directly.<br>In each direction the waves reach the farthest station reached directly. PHG is the declared theoretical range.<br>Click a station to see its range; hover to see a summary. The background map (OpenStreetMap) needs internet.",
-    about_changes_html: "- New name: APRS Plus (formerly APRS Digipeater Dashboard), with a new logo<br>- New Map tab: stations on a map and your REAL range as waves — RX (who you heard directly) and TX (who heard you directly) — next to the PHG circle<br>- TX counted correctly: what counts is who heard you FIRST; if the packet reached the iGate through another digi, that digi counts, not the iGate<br>- Stations are grouped when zoomed out so it doesn't get messy; period filters (24 h, 7 days, 30 days, all)<br>- The first time it opens, it copies your settings and history from the old folder (APRSDashboard), deleting nothing",
+    about_changes_html: "- New name: APRS Plus (formerly APRS Digipeater Dashboard), with a new logo<br>- New Map tab: stations on a map and your REAL range as waves — RX (who you heard directly) and TX (who heard you directly) — next to the PHG circle<br>- TX counted correctly: what counts is who heard you FIRST; if the packet reached the iGate through another digi, that digi counts, not the iGate<br>- Stations are grouped when zoomed out so it doesn't get messy; period filters (24 h, 7 days, 30 days, all)<br>- The first time it opens, it copies your settings and history from the old folder (APRSDashboard), deleting nothing<br>- ESP32 Log tab removed (the firmware no longer sends that log)",
   },
 };
 
@@ -941,7 +920,6 @@ document.querySelectorAll('nav button').forEach(btn => {
     if (btn.dataset.tab === 'messages') { loadMessages(); loadMsgTab(); }
     if (btn.dataset.tab === 'settings') loadSettings();
     if (btn.dataset.tab === 'about') loadAbout();
-    if (btn.dataset.tab === 'esp32log') loadEsp32Log();
     document.body.classList.toggle('map-full', btn.dataset.tab === 'map');
     if (btn.dataset.tab === 'map') mapShow();
   });
@@ -1598,22 +1576,6 @@ async function checkForUpdates() {
 applyTranslations();
 loadOverview();
 loadRankings();
-async function loadEsp32Log() {
-  try {
-    const r = await fetch('/api/esp32_log');
-    const data = await r.json();
-    const el = $('esp32log-lines');
-    const wasAtBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 10;
-    if (!data.lines || data.lines.length === 0) {
-      el.textContent = TRANSLATIONS[currentLang].esp32log_empty || '(nada recebido ainda)';
-      return;
-    }
-    el.textContent = data.lines.map(l => `[${l.ts}] (${l.ip}) ${l.line}`).join('\n');
-    if (wasAtBottom) el.scrollTop = el.scrollHeight;
-  } catch (e) {
-    // silencioso - se o endpoint falhar, so nao atualiza essa passada
-  }
-}
 
 // ---------------------------------------------------------------------
 // 2.0.0: aba Mapa — alcance real (RX/TX) em ondas + PHG
@@ -2107,7 +2069,6 @@ setInterval(loadOverview, 60000);
 setInterval(() => { if ($('tab-map').classList.contains('active') && !mapPopupOpen) mapLoad(false); }, 60000);
 setInterval(loadRankings, 60000);
 setInterval(() => { if ($('tab-messages').classList.contains('active')) loadMessages(); }, 15000);
-setInterval(() => { if ($('tab-esp32log').classList.contains('active')) loadEsp32Log(); }, 3000);
 </script>
 
 </body>
