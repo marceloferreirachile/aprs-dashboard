@@ -45,8 +45,16 @@ def _open_browser_later(url, delay=1.5):
 
 
 def _make_tray_icon():
-    """A simple generated icon (no external image files needed)."""
+    """APRS Plus logo (static/img/tray-64.png); falls back to a simple
+    generated icon if the file is missing for some reason."""
     from PIL import Image, ImageDraw
+
+    path = os.path.join(BUNDLE_DIR, "static", "img", "tray-64.png")
+    if os.path.exists(path):
+        try:
+            return Image.open(path).convert("RGBA")
+        except Exception:
+            pass
 
     size = 64
     img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
@@ -68,11 +76,11 @@ def _run_with_tray(open_url, server_thread):
         os._exit(0)  # server thread is a daemon; just end the process
 
     icon = pystray.Icon(
-        "aprs_dashboard",
+        "aprsplus",
         icon=_make_tray_icon(),
-        title="APRS Digipeater Dashboard",
+        title="APRS Plus",
         menu=pystray.Menu(
-            Item("Open dashboard", on_open, default=True),
+            Item("Open APRS Plus", on_open, default=True),
             Item("Quit", on_quit),
         ),
     )
@@ -86,6 +94,14 @@ def main():
     web = app_module.config.get("web", {})
     host = web.get("host", "0.0.0.0")
     preferred_port = web.get("port", 8080)
+
+    # 2.0.0: already open? Just bring up its page instead of starting a second
+    # copy (two copies would send BLN/objects twice and open two links to the board).
+    running = app_module.find_running_instance(preferred_port)
+    if running:
+        _open_browser(f"http://127.0.0.1:{running}")
+        return
+
     port = app_module.find_free_port(host, preferred_port)
     open_url = f"http://127.0.0.1:{port}"
 
@@ -105,7 +121,7 @@ def main():
             pass
 
     print("=" * 60)
-    print(" APRS Digipeater Dashboard")
+    print(" APRS Plus")
     print(f" Opening at {open_url}")
     print(" Close this window to stop the program.")
     print("=" * 60)

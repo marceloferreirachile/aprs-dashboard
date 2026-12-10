@@ -28,7 +28,8 @@ esp32_log_buffer = deque(maxlen=ESP32_LOG_MAXLEN)
 # Bump isso a cada release (tem que bater com a tag "vX.Y.Z" no GitHub) — é o
 # que a aba "Sobre" usa pra comparar com a última Release e avisar de
 # atualização disponível.
-APP_VERSION = "1.1.4"
+APP_VERSION = "2.0.0"
+APP_NAME = "APRS Plus"  # 2.0.0: /api/version devolve isto - é como um segundo APRS Plus reconhece o primeiro
 GITHUB_REPO = "marceloferreirachile/aprs-dashboard"
 
 # BASE_DIR: onde ficam os arquivos empacotados (templates, config.yaml.example)
@@ -49,9 +50,49 @@ def _default_data_dir():
         base = os.environ.get("APPDATA") or os.path.expanduser("~\\AppData\\Roaming")
     else:
         base = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
-    path = os.path.join(base, "APRSDashboard")
+    path = os.path.join(base, "APRSPlus")
     os.makedirs(path, exist_ok=True)
+    _copy_old_data(os.path.join(base, "APRSDashboard"), path)
     return path
+
+
+def _copy_old_data(old_dir, new_dir):
+    """2.0.0: o app passou a se chamar APRS Plus e a pasta de dados mudou de
+    "APRSDashboard" para "APRSPlus". Na primeira vez que abre, COPIA (não move)
+    config.yaml e o banco da pasta antiga - a pasta antiga fica intacta como
+    backup, ninguém perde histórico. Só roda se a pasta nova ainda não tem
+    config.yaml (ou seja, uma vez só)."""
+    if os.path.exists(os.path.join(new_dir, "config.yaml")):
+        return
+    if not os.path.isdir(old_dir):
+        return
+    try:
+        import sqlite3
+        # config.yaml por último: ele é a marca de "já copiei" (ver acima),
+        # então se algo falhar no meio a cópia é tentada de novo na próxima vez.
+        names = sorted(os.listdir(old_dir), key=lambda n: n == "config.yaml")
+        for name in names:
+            src = os.path.join(old_dir, name)
+            dst = os.path.join(new_dir, name)
+            if not os.path.isfile(src) or (os.path.exists(dst) and not name.endswith(".db")):
+                continue
+            if name.endswith((".db-wal", ".db-shm")):
+                continue  # o backup do sqlite abaixo já inclui o que estiver no WAL
+            if name.endswith(".db"):
+                # backup do próprio sqlite: cópia consistente mesmo que o app
+                # antigo ainda esteja aberto gravando no banco.
+                s_conn = sqlite3.connect(src)
+                d_conn = sqlite3.connect(dst)
+                try:
+                    s_conn.backup(d_conn)
+                finally:
+                    d_conn.close()
+                    s_conn.close()
+            else:
+                shutil.copy2(src, dst)
+        log.info("Dados copiados de %s para %s", old_dir, new_dir)
+    except Exception as e:
+        log.warning("Não consegui copiar os dados de %s: %s", old_dir, e)
 
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -98,7 +139,7 @@ config = _ensure_msg_tab_defaults(config)
 db.configure(os.path.join(DATA_DIR, config.get("database", {}).get("path", "aprs_dashboard.db")))
 db.init_db()
 
-app = FastAPI(title="APRS Digipeater Dashboard")
+app = FastAPI(title="APRS Plus")
 
 
 def _make_message_sender():
@@ -170,6 +211,41 @@ def api_config():
     }
 
 
+@app.get("/api/map/path/{station}")
+def api_map_path(station: str):
+    """2.0.0: caminho do último pacote da estação (para desenhar ao passar o mouse)."""
+    return db.station_path(station[:12], config["digi"]["callsign"]) or {"hops": []}
+
+
+@app.get("/api/map/stations")
+def api_map_stations():
+    """Indicativos com posição conhecida - lista do campo de busca do Mapa."""
+    return db.known_stations()
+
+
+@app.get("/api/map")
+def api_map(hours: int = Query(720, ge=0, le=24 * 3650), station: str | None = Query(None, max_length=12)):
+    """2.0.0: dados da aba Mapa. hours=0 -> todo o histórico.
+    station=<indicativo> -> alcance de outra estação (ver db.map_data_other)."""
+    my = config["digi"]["callsign"]
+    st = (station or "").strip().upper()
+    if st and st != my.upper():
+        d = db.map_data_other(st, hours=hours)
+        d["mine"] = False
+        d["now"] = db.now_iso()
+        return d
+    d = db.map_data(my, hours=hours)
+    d["mine"] = True
+    d["home"] = {
+        "c": config["digi"]["callsign"],
+        "la": config["digi"]["lat"],
+        "lo": config["digi"]["lon"],
+        "phg": d.pop("home_phg"),
+    }
+    d["now"] = db.now_iso()
+    return d
+
+
 @app.get("/api/esp32_log")
 def api_esp32_log():
     """Ultimas linhas de log do firmware (LU6JMF-10) recebidas por UDP.
@@ -183,7 +259,7 @@ def api_esp32_log():
 
 @app.get("/api/version")
 def api_version():
-    return {"version": APP_VERSION, "github_repo": GITHUB_REPO}
+    return {"app": APP_NAME, "version": APP_VERSION, "github_repo": GITHUB_REPO}
 
 
 def _settings_view(cfg):
@@ -206,6 +282,7 @@ def _settings_view(cfg):
         "messaging_my_ssid": msg.get("my_ssid", 0),
         "messaging_tx_host": tx.get("host", "") or "",
         "messaging_tx_port": tx.get("port"),
+        "messaging_path": msg.get("path", "WIDE1-1,WIDE2-1"),
     }
 
 
@@ -302,6 +379,9 @@ def api_save_settings(payload: dict = Body(...)):
         "my_callsign": s("messaging_my_callsign").upper(),
         "my_ssid": int(payload.get("messaging_my_ssid") or 0),
         "tx": {"host": tx_host, "port": tx_port},
+        # 2.0.0: caminho das mensagens/BLN/objetos (como o "Path" da aba MSG do firmware)
+        "path": (payload.get("messaging_path") if payload.get("messaging_path") is not None
+                 else config.get("messaging", {}).get("path", "WIDE1-1,WIDE2-1")).strip().upper(),
     }
 
     with open(CONFIG_PATH, "w", encoding="utf-8") as f:
@@ -323,13 +403,14 @@ def api_save_settings(payload: dict = Body(...)):
 @app.get("/api/last_heard")
 def api_last_heard(
     direction: str | None = Query(None),
-    page: int = Query(1, ge=1, le=10),
+    page: int = Query(1, ge=1, le=50),
     page_size: int = Query(50, ge=1, le=50),
 ):
-    """Pacotes mais recentes, paginado — igual ao painel LAST HEARD do firmware do digi."""
+    """Pacotes mais recentes, paginado — igual ao painel LAST HEARD do firmware do digi.
+    2.0.0: até 50 páginas (a tela usa páginas pequenas de 10)."""
     total = db.recent_count(direction=direction)
     rows = db.recent(direction=direction, page=page, page_size=page_size)
-    pages = max(1, min(10, -(-total // page_size)))
+    pages = max(1, min(50, -(-total // page_size)))
     return {"rows": rows, "page": page, "page_size": page_size, "total": total, "pages": pages}
 
 
@@ -437,14 +518,30 @@ def api_save_msg_tab(payload: dict = Body(...)):
     for bi, incoming in enumerate(bln_in):
         prev = msg_tab["bln"][bi] if bi < len(msg_tab.get("bln", [])) else {}
         was_enabled = bool(prev.get("enabled"))
+        active_for = _safe_int(incoming.get("active_for"), 0)
+        if active_for not in (24, 36, 48, 72):
+            active_for = 72  # 2.0.0: igual ao firmware 2.3.2-lite (vazio/inválido = 72 h)
         slot = {
             "enabled": bool(incoming.get("enabled")),
             "text": str(incoming.get("text") or "")[:67],
             "interval": _safe_int(incoming.get("interval"), 1800),
             "limit": _safe_int(incoming.get("limit"), 0),
-            "active_for": _safe_int(incoming.get("active_for"), 0),
-            "sent": 0 if (not was_enabled and incoming.get("enabled")) else int(prev.get("sent") or 0),
+            "active_for": active_for,
+            "started_at": int(prev.get("started_at") or 0),
+            "sent": int(prev.get("sent") or 0),
         }
+        # 2.0.0: como no firmware - ligar, ou mudar texto/intervalo/limite/prazo de um
+        # boletim ligado, começa uma campanha nova (TX1 na hora, contador e prazo do zero).
+        # Desligado = sem campanha.
+        changed = (
+            slot["text"] != (prev.get("text") or "")
+            or slot["interval"] != _safe_int(prev.get("interval"), 1800)
+            or slot["limit"] != _safe_int(prev.get("limit"), 0)
+            or slot["active_for"] != (_safe_int(prev.get("active_for"), 0) if _safe_int(prev.get("active_for"), 0) in (24, 36, 48, 72) else 72)
+        )
+        if not slot["enabled"] or not was_enabled or changed:
+            slot["started_at"] = 0
+            slot["sent"] = 0
         bln_out.append(slot)
     msg_tab["bln"] = bln_out
 
@@ -478,6 +575,41 @@ if os.path.isdir(os.path.join(BASE_DIR, "static")):
     app.mount("/static", StaticFiles(directory=os.path.join(BASE_DIR, "static")), name="static")
 
 
+def _port_in_use(port):
+    """Tem alguém escutando nessa porta? Testa conectando (e não só tentando
+    o bind): no macOS o bind em 127.0.0.1 passa mesmo com outro programa
+    escutando em 0.0.0.0 na mesma porta - foi isso que fazia o teste antigo
+    achar a 8080 "livre" e o uvicorn falhar com "address already in use"."""
+    import socket as _socket
+
+    try:
+        with _socket.create_connection(("127.0.0.1", port), timeout=0.3):
+            return True
+    except OSError:
+        return False
+
+
+def find_running_instance(preferred_port, tries=15):
+    """2.0.0: se o APRS Plus JÁ está aberto (em alguma das portas que ele
+    usaria), devolve essa porta - quem chamou só abre o navegador nela em vez
+    de subir uma segunda cópia (duas cópias mandariam BLN/objetos em dobro e
+    abririam duas conexões com a placa)."""
+    import json as _json
+    import urllib.request as _ur
+
+    for port in range(preferred_port, preferred_port + tries):
+        if not _port_in_use(port):
+            continue
+        try:
+            with _ur.urlopen(f"http://127.0.0.1:{port}/api/version", timeout=1) as r:
+                info = _json.loads(r.read().decode("utf-8", "replace"))
+            if info.get("app") == APP_NAME:
+                return port
+        except Exception:
+            continue
+    return None
+
+
 def find_free_port(host, preferred_port, tries=15):
     """Se a porta preferida já estiver em uso por outro programa (Tomcat,
     outro servidor de dev, etc — 8080 é bem disputada), tenta as próximas
@@ -485,8 +617,10 @@ def find_free_port(host, preferred_port, tries=15):
     falhar ao abrir."""
     import socket as _socket
 
-    bind_host = host if host not in ("0.0.0.0", "") else "127.0.0.1"
+    bind_host = host or "0.0.0.0"  # testa no MESMO endereço que o uvicorn vai usar
     for port in range(preferred_port, preferred_port + tries):
+        if _port_in_use(port):
+            continue
         with _socket.socket(_socket.AF_INET, _socket.SOCK_STREAM) as s:
             s.setsockopt(_socket.SOL_SOCKET, _socket.SO_REUSEADDR, 1)
             try:
@@ -503,6 +637,10 @@ if __name__ == "__main__":
     web = config.get("web", {})
     host = web.get("host", "0.0.0.0")
     preferred_port = web.get("port", 8080)
+    running = find_running_instance(preferred_port)
+    if running:
+        log.warning("O APRS Plus já está aberto em http://127.0.0.1:%s — não vou abrir outro.", running)
+        sys.exit(0)
     port = find_free_port(host, preferred_port)
     if port != preferred_port:
         log.warning("Porta %s ocupada por outro programa — usando %s no lugar.", preferred_port, port)

@@ -317,6 +317,26 @@ def format_aprs_latlon(lat: float, lon: float) -> str:
     return f"{lat_dd:02d}{lat_mm:05.2f}{lat_ns}", f"{lon_dd:03d}{lon_mm:05.2f}{lon_ew}"
 
 
+def parse_path(text):
+    """2.0.0: caminho das mensagens/BLN/objetos, como o "Path" da aba MSG do
+    firmware: "WIDE1-1,WIDE2-1", "RFONLY", "" (sem caminho)... None/ausente =
+    WIDE1-1,WIDE2-1 (o que o APRS Plus sempre usou)."""
+    if text is None:
+        return None
+    out = []
+    for part in str(text).upper().replace(" ", "").split(","):
+        if not part:
+            continue
+        call, _, ssid = part.partition("-")
+        try:
+            n = int(ssid) if ssid else 0
+        except ValueError:
+            n = 0
+        if call and 0 <= n <= 15 and len(call) <= 6:
+            out.append((call, n))
+    return out[:8]
+
+
 def aprs_timestamp() -> str:
     """DDHHMMz em UTC - mesmo formato que getTimeStamp() no firmware."""
     return time.strftime("%d%H%M", time.gmtime()) + "z"
@@ -326,20 +346,24 @@ class MessageSender:
     """Abre uma conexão curta na porta de TX e manda um pacote APRS (mensagem,
     boletim/BLN-News - mesmo formato, só muda o endereço - ou Object Report)."""
 
+    # 2.0.0: mesmo TOCALL do firmware AR-APRS (APJMF1) - antes ia o genérico "APRS".
+    TOCALL = "APJMF1"
+
     def __init__(self, host, port, my_callsign, my_ssid=0, path=None):
         self.host = host
         self.port = port
         self.my_callsign = my_callsign
         self.my_ssid = my_ssid
-        self.path = path or [("WIDE1", 1), ("WIDE2", 1)]
+        # path: lista [(CALL, SSID), ...]; [] = sem caminho. None = padrão WIDE1-1,WIDE2-1.
+        self.path = [("WIDE1", 1), ("WIDE2", 1)] if path is None else path
 
-    def _send_info(self, info: bytes, dest_call: str = "APRS") -> None:
+    def _send_info(self, info: bytes, dest_call: str = None) -> None:
         """Monta o quadro AX.25 (dest/src/path/control/pid/info), empacota em
         KISS e manda pela porta de TX. Reaproveitado por send()/send_object()
         - dest_call (TOCALL) é só identificador de software, não afeta se o
         pacote é reconhecido como mensagem/boletim/objeto (isso é o Data Type
         Identifier + endereço dentro do campo de informação)."""
-        dest = encode_callsign(dest_call, 0, last=(len(self.path) == 0))
+        dest = encode_callsign(dest_call or self.TOCALL, 0, last=(len(self.path) == 0))
         src = encode_callsign(self.my_callsign, self.my_ssid, last=(len(self.path) == 0))
         frame = bytearray()
         frame += dest
@@ -354,7 +378,7 @@ class MessageSender:
         with socket.create_connection((self.host, self.port), timeout=10) as sock:
             sock.sendall(kiss_frame)
 
-    def send(self, to_call: str, text: str) -> str:
+    def send(self, to_call: str, text: str, with_id: bool = True) -> str:
         """Mensagem APRS de verdade (com ACK) OU boletim/News (endereço tipo
         "BLN1" ou "BLN5NEWS" - mesmo formato de pacote, o rádio que decide
         que é boletim pelo prefixo "BLN" do endereço, não por nada aqui)."""
@@ -366,7 +390,9 @@ class MessageSender:
             addressee = to_call
         addressee_field = addressee.ljust(9)[:9]
         msgid = str(random.randint(1, 999))
-        info = f":{addressee_field}:{text}{{{msgid}".encode("utf-8")
+        # Igual ao firmware 2.3.2-lite: tira '|', '~' e '{' do texto e corta em 67 caracteres.
+        text = "".join(ch for ch in text if ch not in "|~{").strip()[:67]
+        info = (f":{addressee_field}:{text}{{{msgid}" if with_id else f":{addressee_field}:{text}").encode("utf-8")
         self._send_info(info)
         log.info("Mensagem enviada: %s-%s -> %s: %r (msgid %s)", self.my_callsign, self.my_ssid, addressee, text, msgid)
         return msgid
@@ -578,6 +604,7 @@ class AprsFeeds:
             port=tx["port"],
             my_callsign=msg_cfg.get("my_callsign", self.digi_call.split("-")[0]),
             my_ssid=msg_cfg.get("my_ssid", 0),
+            path=parse_path(msg_cfg.get("path")),
         )
 
 
@@ -585,13 +612,13 @@ class MsgScheduler(threading.Thread):
     """Fase 2: espelha a lógica da aba MSG do firmware (BLN Alerts, BLN News
     e Objects) aqui no dashboard, mandando pela mesma porta de TX usada pelo
     Chat Message. Config vem de config["msg_tab"] (bln: lista de 9 slots -
-    bi 0-3 = Alerts BLN1-4, bi 4-8 = News BLN5NEWS-BLN9NEWS/rótulo NEWS5-9;
+    bi 0-3 = Alerts BLN1-4, bi 4-8 = News BLN5-BLN9 no ar / rótulo NEWS5-9;
     objects: lista de 4 slots Object1-4) - mesmos nomes de campo em ambos os
     lados pra facilitar comparação com main.cpp/webservice.cpp do firmware.
 
-    Estado de runtime (ativação, gap crescente, "sent") é só em memória e
-    reseta a cada reinício do app - igual o firmware reseta esses contadores
-    (não fazem parte da Configuration struct) a cada reboot do ESP32.
+    2.0.0: BLN/NEWS guardam o início da campanha e o total enviado no config
+    (como o firmware 2.3.2-lite); só a próxima marca fica em memória e é
+    reconstruída ao reabrir. Objects continuam só em memória, igual ao firmware.
     """
 
     ALERT_OPTS = (300, 600, 900, 1800, 3600)  # 5/10/15/30/60 min - Alerts e News usam o mesmo dropdown
@@ -604,10 +631,8 @@ class MsgScheduler(threading.Thread):
         self.make_sender = make_sender  # callable() -> MessageSender | None
         self.on_change = None  # callable(), chamado só quando enabled vira False (auto-disable) p/ persistir
         self._stop_evt = threading.Event()
-        self._bln_activated_at = [0.0] * 9
-        self._bln_news_gap = [0.0] * 9
-        self._bln_news_first_sent = [False] * 9
-        self._bln_next_send = [0.0] * 9
+        self._bln_next_stage = [0] * 9
+        self._bln_next_epoch = [0] * 9
         self._obj_activated_at = [0.0] * 4
         self._obj_next_send = [0.0] * 4
 
@@ -624,10 +649,9 @@ class MsgScheduler(threading.Thread):
 
     @staticmethod
     def bln_label(bi: int) -> str:
-        """Endereço real transmitido no ar - NEWS usa o formato Group Bulletin
-        (BLN + dígito + nome do grupo) pra ser reconhecido como boletim em
-        qualquer rádio, igual o firmware faz desde a v2.1-lu6jmf."""
-        return f"BLN{bi + 1}" if bi < 4 else f"BLN{bi + 1}NEWS"
+        """Endereço real transmitido no ar - igual ao firmware 2.3.2-lite:
+        BLN1..BLN9 (NEWS também vai como BLN5..BLN9; antes ia BLN5NEWS)."""
+        return f"BLN{bi + 1}"
 
     @staticmethod
     def bln_ui_label(bi: int) -> str:
@@ -646,61 +670,105 @@ class MsgScheduler(threading.Thread):
                 break
             self._tick_object(oi, slot, now)
 
+    # 2.0.0: campanha de BLN/NEWS igual ao firmware 2.3.2-lite (main.cpp, "Bulletin Process"):
+    # - o início (started_at) e o total enviado (sent) ficam GRAVADOS no config.yaml, então
+    #   fechar/abrir o APRS Plus não recomeça a campanha nem zera o "Ativo por";
+    # - BLN1-4: 0, B, 2B, 3B... | NEWS5-9: 0, B, B+2B, B+2B+3B... (B = intervalo escolhido);
+    # - depois de reabrir, continua na próxima marca FUTURA (o que passou com o app fechado não sai);
+    # - "Ativo por" vazio/fora da lista = 72 h; limite conta só envios que saíram de verdade.
+    DUR_OPTS = (24, 36, 48, 72)
+
+    def _bln_stop(self, bi, slot, why):
+        slot["enabled"] = False
+        slot["started_at"] = 0
+        self._bln_next_stage[bi] = 0
+        self._bln_next_epoch[bi] = 0
+        log.info("%s (%s) %s, desativado", self.bln_label(bi), self.bln_ui_label(bi), why)
+        if self.on_change:
+            self.on_change()
+
     def _tick_bln(self, bi, slot, now):
         text = (slot.get("text") or "").strip()
-        if not slot.get("enabled") or not text:
-            self._bln_activated_at[bi] = 0
-            if bi >= 4:
-                self._bln_news_first_sent[bi] = False
-                self._bln_news_gap[bi] = 0
+        base = int(slot.get("interval") or 0)
+        if not slot.get("enabled") or not text or base == 0:
+            self._bln_next_stage[bi] = 0
+            self._bln_next_epoch[bi] = 0
             return
+        if base < 300:
+            base = 300  # piso de 5 min, igual o firmware
+        dur_h = int(slot.get("active_for") or 0)
+        if dur_h not in self.DUR_OPTS:
+            dur_h = 72
+        dur = dur_h * 3600
+        now = int(now)
+        started = int(slot.get("started_at") or 0)
+        limit = int(slot.get("limit") or 0)
 
-        if self._bln_activated_at[bi] == 0:
-            self._bln_activated_at[bi] = now
-
-        # 0/ausente = default 24h (unificado Alerts+News); nunca passa de 72h
-        active_for_hours = slot.get("active_for") or 0
-        if active_for_hours == 0:
-            active_for_hours = 24
-        if active_for_hours > 72:
-            active_for_hours = 72
-
-        if now - self._bln_activated_at[bi] >= active_for_hours * 3600:
-            slot["enabled"] = False
-            self._bln_activated_at[bi] = 0
-            self._bln_news_first_sent[bi] = False
-            self._bln_news_gap[bi] = 0
-            log.info("%s (%s) atingiu o prazo Active-for (%dh), desativado", self.bln_label(bi), self.bln_ui_label(bi), active_for_hours)
+        if started == 0:
+            # Começo da campanha: TX1 na hora.
+            if not self._send_bln(bi, text):
+                return  # porta de TX indisponível: tenta no próximo ciclo, sem começar
+            slot["started_at"] = now
+            slot["sent"] = 1
+            self._bln_next_stage[bi] = 2
+            self._bln_next_epoch[bi] = now + base
             if self.on_change:
                 self.on_change()
+            if limit > 0 and slot["sent"] >= limit:
+                self._bln_stop(bi, slot, f"atingiu o limite de envios ({limit})")
             return
 
-        base_t = slot.get("interval") or 1800
-        if base_t < 300:
-            base_t = 300  # piso: 5 min mínimo, igual o firmware
+        if now < started:
+            return  # relógio voltou para trás: não transmite
+        elapsed = now - started
+        if elapsed >= dur:
+            self._bln_stop(bi, slot, f"atingiu o prazo Ativo por ({dur_h}h)")
+            return
+        if limit > 0 and int(slot.get("sent") or 0) >= limit:
+            self._bln_stop(bi, slot, f"atingiu o limite de envios ({limit})")
+            return
 
-        if bi < 4:
-            # Alerts: intervalo fixo
-            if now >= self._bln_next_send[bi]:
-                if self._send_bln(bi, slot, text):
-                    self._bln_next_send[bi] = now + base_t
-        else:
-            # News: gap crescente. msg1 imediato, depois +2T, +3T, +4T...
-            if not self._bln_news_first_sent[bi]:
-                if self._send_bln(bi, slot, text):
-                    self._bln_news_first_sent[bi] = True
-                    self._bln_news_gap[bi] = base_t * 2
-                    self._bln_next_send[bi] = now + self._bln_news_gap[bi]
-            elif now >= self._bln_next_send[bi]:
-                if self._send_bln(bi, slot, text):
-                    self._bln_news_gap[bi] += base_t
-                    self._bln_next_send[bi] = now + self._bln_news_gap[bi]
+        if self._bln_next_stage[bi] == 0 or self._bln_next_epoch[bi] == 0:
+            # Depois de reabrir o app: reconstrói SÓ a próxima marca futura.
+            stage, offset = 2, base
+            if bi < 4:
+                while offset <= elapsed and offset < dur:
+                    stage += 1
+                    offset += base
+            else:
+                while offset <= elapsed and offset < dur:
+                    stage += 1
+                    offset += base * (stage - 1)
+            self._bln_next_stage[bi] = stage
+            self._bln_next_epoch[bi] = started + offset
 
-    def _send_bln(self, bi, slot, text) -> bool:
-        """Manda e atualiza o contador/limite. Devolve False sem avançar
-        nenhum relógio se o envio falhar (porta de TX indisponível etc.) -
-        assim tenta de novo no próximo ciclo (1s depois) em vez de pular o
-        intervalo inteiro, igual ao retry-sem-bloquear que fizemos no firmware."""
+        if now >= self._bln_next_epoch[bi]:
+            if not self._send_bln(bi, text):
+                return  # tenta de novo no próximo ciclo, a marca continua a mesma
+            slot["sent"] = int(slot.get("sent") or 0) + 1
+            sent_stage = self._bln_next_stage[bi]
+            if bi < 4:
+                while True:
+                    self._bln_next_epoch[bi] += base
+                    self._bln_next_stage[bi] += 1
+                    if self._bln_next_epoch[bi] > now:
+                        break
+            else:
+                nxt = sent_stage
+                while True:
+                    self._bln_next_epoch[bi] += base * nxt
+                    nxt += 1
+                    if self._bln_next_epoch[bi] > now:
+                        break
+                self._bln_next_stage[bi] = nxt
+            if self.on_change:
+                self.on_change()  # grava o total enviado (o limite vale mesmo depois de reabrir)
+            if limit > 0 and slot["sent"] >= limit:
+                self._bln_stop(bi, slot, f"atingiu o limite de envios ({limit})")
+
+    def _send_bln(self, bi, text) -> bool:
+        """Manda o boletim. Devolve False sem avançar nenhum relógio se o envio
+        falhar (porta de TX indisponível etc.) - tenta de novo no próximo ciclo."""
         sender = self.make_sender()
         if not sender:
             log.warning("%s: porta de TX não configurada, envio pulado", self.bln_label(bi))
@@ -711,15 +779,7 @@ class MsgScheduler(threading.Thread):
         except Exception as e:
             log.warning("%s: falha ao enviar (%s)", addr, e)
             return False
-        slot["sent"] = int(slot.get("sent") or 0) + 1
-        log.info("%s (%s) enviado (#%d): %r", addr, self.bln_ui_label(bi), slot["sent"], text)
-        limit = int(slot.get("limit") or 0)
-        if limit > 0 and slot["sent"] >= limit:
-            slot["enabled"] = False
-            self._bln_activated_at[bi] = 0
-            log.info("%s atingiu o limite de envios (%d), desativado", addr, limit)
-            if self.on_change:
-                self.on_change()
+        log.info("%s (%s) enviado: %r", addr, self.bln_ui_label(bi), text)
         return True
 
     def _tick_object(self, oi, slot, now):

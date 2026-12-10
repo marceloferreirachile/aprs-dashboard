@@ -1,4 +1,4 @@
-name: Build APRS Dashboard installers
+name: Build APRS Plus installers
 
 # Builda o executável nativo (PyInstaller não faz cross-compile, por isso
 # rodamos nos 3 runners de verdade) e sobe como asset de uma Release toda
@@ -23,16 +23,16 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            asset_name: aprs_dashboard-windows.exe
-            build_path: dist/aprs_dashboard.exe
+            asset_name: aprsplus-windows.exe
+            build_path: dist/aprsplus.exe
             package: false
           - os: macos-latest
-            asset_name: aprs_dashboard-macos.zip
-            build_path: dist/aprs_dashboard.app
+            asset_name: aprsplus-macos.zip
+            build_path: dist/APRSPlus.app
             package: true
           - os: ubuntu-latest
-            asset_name: aprs_dashboard-linux.zip
-            build_path: dist/aprs_dashboard
+            asset_name: aprsplus-linux.zip
+            build_path: dist/aprsplus
             package: true
     runs-on: ${{ matrix.os }}
     steps:
@@ -57,7 +57,7 @@ jobs:
       # evita esse falso positivo nos builds de teste não assinados.
       - name: Ad-hoc sign (evita "app danificado" em builds de teste)
         if: matrix.os == 'macos-latest'
-        run: codesign --force --deep -s - "dist/aprs_dashboard.app"
+        run: codesign --force --deep -s - "dist/APRSPlus.app"
 
       # Assina/notariza sempre que for um lançamento de verdade (push de tag
       # v*). Numa execução manual (workflow_dispatch) só assina se marcar a
@@ -84,8 +84,8 @@ jobs:
         run: |
           IDENTITY=$(security find-identity -v -p codesigning build.keychain | grep "Developer ID Application" | head -1 | sed -E 's/.*"(.+)".*/\1/')
           echo "Signing with: $IDENTITY"
-          codesign --deep --force --options runtime --entitlements entitlements.plist --sign "$IDENTITY" "dist/aprs_dashboard.app"
-          codesign --verify --deep --strict --verbose=2 "dist/aprs_dashboard.app"
+          codesign --deep --force --options runtime --entitlements entitlements.plist --sign "$IDENTITY" "dist/APRSPlus.app"
+          codesign --verify --deep --strict --verbose=2 "dist/APRSPlus.app"
 
       - name: Notarize app (App Store Connect API key, reused from ftapp)
         if: matrix.os == 'macos-latest' && (startsWith(github.ref, 'refs/tags/') || github.event.inputs.sign == 'true')
@@ -100,13 +100,13 @@ jobs:
           else
             echo "$ASC_KEY_CONTENT" | base64 --decode > AuthKey.p8
           fi
-          ditto -c -k --keepParent "dist/aprs_dashboard.app" notarize.zip
+          ditto -c -k --keepParent "dist/APRSPlus.app" notarize.zip
           xcrun notarytool submit notarize.zip \
             --key AuthKey.p8 \
             --key-id "$ASC_KEY_ID" \
             --issuer "$ASC_ISSUER_ID" \
             --wait
-          xcrun stapler staple "dist/aprs_dashboard.app"
+          xcrun stapler staple "dist/APRSPlus.app"
           rm -f notarize.zip AuthKey.p8
 
       - name: Package artifact
@@ -137,8 +137,8 @@ jobs:
                   printf '%s\n' '# Remove a quarentena do macOS e abre o app.'
                   printf '%s\n' '# So precisa rodar isso na primeira vez (builds de teste nao assinados).'
                   printf '%s\n' 'cd "$(dirname "$0")"'
-                  printf '%s\n' 'xattr -cr "aprs_dashboard.app" 2>/dev/null'
-                  printf '%s\n' 'open "aprs_dashboard.app"'
+                  printf '%s\n' 'xattr -cr "APRSPlus.app" 2>/dev/null'
+                  printf '%s\n' 'open "APRSPlus.app"'
                 } > "$helper"
                 chmod +x "$helper"
                 extra="Abrir (1a vez).command"

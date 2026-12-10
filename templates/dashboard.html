@@ -3,8 +3,17 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>APRS Dashboard — __DIGI_CALLSIGN__</title>
+<title>APRS Plus — __DIGI_CALLSIGN__</title>
+<link rel="icon" href="/static/img/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/static/img/apple-touch-icon.png">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<!-- 2.0.0: Leaflet (aba Mapa) vai junto no app, não depende de CDN -->
+<link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="/static/vendor/markercluster/MarkerCluster.css">
+<link rel="stylesheet" href="/static/vendor/markercluster/MarkerCluster.Default.css">
+<script src="/static/vendor/leaflet/leaflet.js"></script>
+<script src="/static/vendor/markercluster/leaflet.markercluster.js"></script>
+<script src="/static/vendor/leaflet-heat/leaflet-heat.js"></script>
 <style>
   :root {
     --bg: #0f1420; --panel: #161d2e; --panel2: #1d2740; --border: #2a3550;
@@ -55,6 +64,12 @@
   table { width: 100%; border-collapse: collapse; font-size: 14px; }
   th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
   th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; }
+  /* 2.0.0: clicar no título ordena a coluna */
+  table.sortable th { cursor: pointer; user-select: none; white-space: nowrap; }
+  table.sortable th:hover { color: var(--text); }
+  table.sortable th::after { content: " ⇅"; opacity: .35; }  /* mostra que dá para ordenar */
+  table.sortable th.sort-asc::after { content: " ▲"; color: var(--accent); opacity: 1; }
+  table.sortable th.sort-desc::after { content: " ▼"; color: var(--accent); opacity: 1; }
   tr:hover td { background: rgba(255,255,255,0.02); }
   .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
   .badge.inbound { background: rgba(79,163,255,.15); color: var(--accent); }
@@ -78,6 +93,28 @@
   .pager button { background: var(--panel2); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 4px 10px; cursor: pointer; font-size: 13px; }
   .pager button.active { background: var(--accent); color: #06111f; border-color: var(--accent); font-weight: 700; }
   .pager button:disabled { opacity: .4; cursor: not-allowed; }
+  /* 2.0.0: listas mais legíveis - ranking com medalha e barra, sem quebrar indicativo/data */
+  .station-links, td.nowrap { white-space: nowrap; }
+  .rank { display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 26px; padding: 0 6px; border-radius: 13px;
+    font-weight: 700; font-size: 12px; background: var(--panel2); color: var(--muted); }
+  .rank.r1 { background: linear-gradient(135deg,#fde68a,#f59e0b); color: #3b2300; }
+  .rank.r2 { background: linear-gradient(135deg,#e5e7eb,#9ca3af); color: #1f2937; }
+  .rank.r3 { background: linear-gradient(135deg,#fdba74,#c2410c); color: #2a1000; }
+  .barcell { position: relative; min-width: 110px; white-space: nowrap; }
+  .barcell .bar { position: absolute; left: 0; top: 50%; transform: translateY(-50%); height: 22px; border-radius: 5px;
+    background: linear-gradient(90deg, rgba(79,163,255,.35), rgba(79,163,255,.08)); }
+  .barcell .v { position: relative; padding-left: 8px; font-weight: 600; }
+  td.muted-date { color: var(--muted); font-size: 13px; white-space: nowrap; }
+  table.compact td, table.compact th { padding: 5px 8px; font-size: 13px; }
+  table.compact td { white-space: nowrap; }
+  #last-heard-pager { justify-content: center; }
+  .pager.auto { justify-content: center; }
+  .subnav { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 16px; }
+  .subnav button { background: var(--panel); color: var(--muted); border: 1px solid var(--border); border-radius: 20px; padding: 7px 16px; cursor: pointer; font-size: 14px; }
+  .subnav button.active { background: var(--accent); color: #06111f; border-color: var(--accent); font-weight: 600; }
+  .subpane { display: none; }
+  .subpane.active { display: block; }
+  .pager .pinfo { color: var(--muted); font-size: 12px; align-self: center; margin-left: 8px; }
   .advanced-settings { margin-top: 16px; border-top: 1px solid var(--border); padding-top: 12px; }
   .advanced-settings summary { cursor: pointer; color: var(--muted); font-size: 13px; text-transform: uppercase; letter-spacing: .04em; }
   .advanced-settings summary:hover { color: var(--text); }
@@ -127,14 +164,51 @@
   .settings-form .field.checkbox { display: flex; align-items: center; gap: 8px; }
   .settings-form .field.checkbox input { width: auto; }
   .settings-form .section-title { grid-column: 1 / -1; margin: 10px 0 -4px; color: var(--accent); font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+
+  /* 2.0.0: logo + aba Mapa */
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .brand img { width: 44px; height: 44px; flex: none; }
+  .brand h1 .plus { color: #FF6500; }
+  body.map-full main { max-width: none; padding: 16px; }  /* aba Mapa usa a tela toda */
+  .map-wrap { display: grid; grid-template-columns: 290px 1fr; height: 74vh; min-height: 420px;
+    border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: var(--panel); }
+  @media (max-width: 800px) { .map-wrap { grid-template-columns: 1fr; grid-template-rows: 65vh auto; height: auto !important; }
+    .map-side { order: 2; border-right: 0; border-top: 1px solid var(--border); }
+    #map-area { order: 1; } }  /* celular: mapa em cima, controles embaixo */
+  .map-fit-btn { font-size: 18px; line-height: 30px; text-align: center; cursor: pointer; }
+  .map-side { padding: 14px; overflow: auto; border-right: 1px solid var(--border); font-size: 13px; }
+  .map-side h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 14px 0 8px; }
+  .map-side h3:first-child { margin-top: 0; }
+  .map-seg { display: flex; gap: 4px; }
+  .map-seg button { flex: 1; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 2px; cursor: pointer; font-size: 12px; }
+  .map-seg button.on { background: var(--accent); color: #06111f; border-color: var(--accent); font-weight: 600; }
+  .map-side label { display: flex; align-items: center; gap: 8px; margin: 6px 0; cursor: pointer; }
+  .map-dot { width: 11px; height: 11px; border-radius: 50%; display: inline-block; flex: none; border: 2px solid #0008; }
+  .map-stat { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin: 6px 0; }
+  .map-stat b { font-size: 15px; }
+  .map-stat a, .map-note a { color: var(--accent); }
+  .map-note { color: var(--muted); font-size: 12px; line-height: 1.5; }
+  .map-note a, .leaflet-popup-content a.map-see { cursor: pointer; }
+  #map-area { position: relative; min-height: 300px; }
+  #map-leaflet { position: absolute; inset: 0; }
+  #map-waves { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 450; max-height: none; max-width: none; }
+  .leaflet-tooltip.map-lbl { background: #0f1720cc; color: #fff; border: 0; box-shadow: none; font-size: 11px; padding: 1px 5px; }
+  .leaflet-tooltip.map-lbl:before { display: none; }
+  .map-pin { border-radius: 50%; border: 2px solid #0b1118; }
+  .map-home { font-size: 22px; line-height: 22px; text-align: center; color: #FF6500; filter: drop-shadow(0 0 3px #000); cursor: pointer; }
+  .map-home.map-home-other { color: #38bdf8; }
+  .leaflet-popup-content { font-size: 13px; line-height: 1.5; color: #111; }
 </style>
 </head>
 <body>
 
 <header>
-  <div>
-    <h1 data-i18n="app_title">APRS Digipeater Dashboard</h1>
-    <div class="sub" id="digi-info">__DIGI_CALLSIGN__</div>
+  <div class="brand">
+    <img src="/static/img/logo-white.svg" alt="">
+    <div>
+      <h1>APRS <span class="plus">Plus</span></h1>
+      <div class="sub" id="digi-info">__DIGI_CALLSIGN__</div>
+    </div>
   </div>
   <div class="right">
     <div class="sub" id="last-update">—</div>
@@ -148,6 +222,7 @@
 
 <nav>
   <button data-tab="overview" class="active" data-i18n="nav_overview">Visão geral</button>
+  <button data-tab="map" data-i18n="nav_map">Mapa</button>
   <button data-tab="rankings" data-i18n="nav_rankings">Rankings</button>
   <button data-tab="search" data-i18n="nav_search">Pesquisa</button>
   <button data-tab="history" data-i18n="nav_history">Histórico por data</button>
@@ -164,23 +239,12 @@
       <span data-i18n="alert_no_position">Seu digi ainda não tem posição configurada (0,0) — as distâncias no ranking vão ficar erradas.</span>
       <button type="button" class="action secondary" onclick="goToSettings()" data-i18n="btn_go_settings" style="margin-left:10px;">Configurar agora</button>
     </div>
-    <div class="panel">
-      <h2 data-i18n="last_heard_title">Últimas estações escutadas</h2>
-      <table>
-        <thead><tr>
-          <th data-i18n="th_time">Hora</th><th data-i18n="th_direction">Sentido</th>
-          <th data-i18n="th_station">Estação</th><th data-i18n="th_via">Via</th>
-          <th data-i18n="th_path">Caminho</th><th data-i18n="th_distance">Distância</th>
-        </tr></thead>
-        <tbody id="last-heard-body"></tbody>
-      </table>
-      <div id="last-heard-pager" class="pager"></div>
-    </div>
-    <div class="cards" id="summary-cards"></div>
+    <!-- 2.0.0: gráfico primeiro, números e listas mais abaixo -->
     <div class="panel">
       <h2 data-i18n="overview_chart_title">Pacotes por dia (últimos 30 dias)</h2>
       <canvas id="chart-timeseries"></canvas>
     </div>
+    <div class="cards" id="summary-cards"></div>
     <div class="two-col">
       <div class="panel">
         <h2 data-i18n="overview_top5_inbound">Top 5 mais escutadas — Inbound</h2>
@@ -190,6 +254,52 @@
         <h2 data-i18n="overview_top5_outbound">Top 5 mais escutadas — Outbound</h2>
         <table><tbody id="top-outbound"></tbody></table>
       </div>
+    </div>
+    <div class="panel">
+      <h2 data-i18n="last_heard_title">Últimas estações escutadas</h2>
+      <table class="compact">
+        <thead><tr>
+          <th data-i18n="th_time">Hora</th><th data-i18n="th_direction">Sentido</th>
+          <th data-i18n="th_station">Estação</th><th data-i18n="th_via">Via</th>
+          <th data-i18n="th_path">Caminho</th><th data-i18n="th_distance">Distância</th>
+        </tr></thead>
+        <tbody id="last-heard-body"></tbody>
+      </table>
+      <div id="last-heard-pager" class="pager"></div>
+    </div>
+  </section>
+
+  <section id="tab-map" class="tab">
+    <div class="map-wrap">
+      <div class="map-side">
+        <h3 data-i18n="map_station">Estação</h3>
+        <div style="display:flex;gap:4px;">
+          <input id="map-st" list="map-st-list" autocomplete="off" spellcheck="false" style="flex:1;min-width:0;text-transform:uppercase;" maxlength="12">
+          <datalist id="map-st-list"></datalist>
+          <button type="button" class="action" id="map-st-go" data-i18n="map_go" style="padding:6px 10px;">Ver</button>
+        </div>
+        <div id="map-st-info" class="map-note" style="margin-top:6px;"></div>
+        <h3 data-i18n="map_period">Período</h3>
+        <div class="map-seg" id="map-per">
+          <button data-h="24">24 h</button><button data-h="168" data-i18n="map_7d">7 dias</button><button data-h="720" class="on" data-i18n="map_30d">30 dias</button><button data-h="0" data-i18n="map_all">Tudo</button>
+        </div>
+        <h3 data-i18n="map_show">Mostrar</h3>
+        <label><input type="checkbox" id="map-wrx" checked><span class="map-dot" style="background:#22c55e"></span><span data-i18n="map_wave_rx">Ondas RX (quem eu ouvi direto)</span></label>
+        <label><input type="checkbox" id="map-wtx" checked><span class="map-dot" style="background:#f97316"></span><span data-i18n="map_wave_tx">Ondas TX (quem me ouviu direto)</span></label>
+        <label><input type="checkbox" id="map-phg" checked><span class="map-dot" style="background:transparent;border:2px dashed #a78bfa"></span><span data-i18n="map_phg">Círculo PHG (teórico)</span></label>
+        <label><input type="checkbox" id="map-rel" checked><span class="map-dot" style="background:#94a3b8"></span><span data-i18n="map_relayed">Estações ouvidas por digi</span></label>
+        <label><input type="checkbox" id="map-net"><span class="map-dot" style="background:#3b82f6"></span><span data-i18n="map_network">Estações só da rede (APRS-IS)</span></label>
+        <label><input type="checkbox" id="map-lbl"><span class="map-dot" style="background:#fff"></span><span data-i18n="map_labels">Nomes sempre (senão só com zoom)</span></label>
+        <label><input type="checkbox" id="map-anim" checked><span data-i18n="map_anim">Animação das ondas</span></label>
+        <label><input type="checkbox" id="map-p95" checked><span class="map-dot" style="background:#fbbf24"></span><span data-i18n="map_p95">Ignorar extremos (percentil 95)</span></label>
+        <label><input type="checkbox" id="map-heat"><span class="map-dot" style="background:linear-gradient(90deg,#3b82f6,#22c55e,#facc15,#ef4444)"></span><span data-i18n="map_heat">Mapa de calor (estações ouvidas)</span></label>
+        <label><input type="checkbox" id="map-lines" checked><span class="map-dot" style="background:#fff"></span><span data-i18n="map_lines">Linhas de sinal (o ponto anda no sentido do sinal)</span></label>
+        <label><input type="checkbox" id="map-cmp" checked><span class="map-dot" style="background:linear-gradient(90deg,#38bdf8 50%,#ec4899 50%)"></span><span data-i18n="map_compare">Comparar com a minha estação</span></label>
+        <h3 data-i18n="map_summary">Resumo do período</h3>
+        <div id="map-sum"></div>
+        <p class="map-note" data-i18n-html="map_legend_html"></p>
+      </div>
+      <div id="map-area"><div id="map-leaflet"></div><canvas id="map-waves"></canvas></div>
     </div>
   </section>
 
@@ -285,6 +395,14 @@
   </section>
 
   <section id="tab-messages" class="tab">
+    <!-- 2.0.0: Mensagens, Boletins, News e Objetos em telas separadas -->
+    <div class="subnav" id="msg-subnav">
+      <button type="button" data-pane="msg" class="active" data-i18n="sub_messages">Mensagens</button>
+      <button type="button" data-pane="bln" data-i18n="sub_bln">Boletins (BLN1-4)</button>
+      <button type="button" data-pane="news" data-i18n="sub_news">News (NEWS5-9)</button>
+      <button type="button" data-pane="obj" data-i18n="sub_objects">Objetos</button>
+    </div>
+    <div class="subpane active" id="msg-pane-msg">
     <div class="panel">
       <h2 data-i18n="messages_send_title">Mandar mensagem APRS</h2>
       <div class="msg-form">
@@ -305,10 +423,12 @@
         <tbody id="messages-list"></tbody>
       </table>
     </div>
+    </div>
 
+    <div class="subpane" id="msg-pane-bln">
     <div class="panel">
       <h2 data-i18n="bln_title">Boletins automáticos (Alerts + News)</h2>
-      <p class="hint" data-i18n="bln_hint">Repetem sozinhos no intervalo escolhido. Alerts (BLN1-4) mandam sempre no mesmo intervalo; News (NWS5-9) começam logo e depois vão espaçando cada vez mais. Texto realmente transmitido é limitado a ~50 caracteres — acima disso pode sair cortado no ar.</p>
+      <p class="hint" data-i18n="bln_hint">Repetem sozinhos no intervalo escolhido. Alerts (BLN1-4) mandam sempre no mesmo intervalo; News (NEWS5-9) começam logo e depois vão espaçando cada vez mais. Texto realmente transmitido é limitado a ~50 caracteres — acima disso pode sair cortado no ar.</p>
       <table>
         <thead><tr>
           <th data-i18n="th_bln_slot">Slot</th>
@@ -326,7 +446,32 @@
         <span id="msgtab-status" style="margin-left:10px; font-size:13px;"></span>
       </div>
     </div>
+    </div>
 
+    <div class="subpane" id="msg-pane-news">
+    <div class="panel">
+      <h2 data-i18n="news_title">News (NEWS5-9)</h2>
+      <p class="hint" data-i18n="news_hint">Começam logo e depois vão espaçando cada vez mais.</p>
+      <table>
+        <thead><tr>
+          <th data-i18n="th_bln_slot">Slot</th>
+          <th data-i18n="th_bln_active">Ativo</th>
+          <th data-i18n="th_bln_text">Texto</th>
+          <th data-i18n="th_bln_interval">Intervalo</th>
+          <th data-i18n="th_bln_activefor">Ativo por</th>
+          <th data-i18n="th_bln_limit">Limite envios</th>
+          <th data-i18n="th_bln_sent">Enviados</th>
+        </tr></thead>
+        <tbody id="news-table-body"></tbody>
+      </table>
+      <div style="margin-top:14px;">
+        <button class="action" id="msgtab-save-btn-3" onclick="saveMsgTab()" data-i18n="btn_save">Salvar</button>
+        <span id="msgtab-status-3" style="margin-left:10px; font-size:13px;"></span>
+      </div>
+    </div>
+    </div>
+
+    <div class="subpane" id="msg-pane-obj">
     <div class="panel">
       <h2 data-i18n="objects_title">Objects (posições/marcadores independentes)</h2>
       <p class="hint" data-i18n="objects_hint">Manda um Object Report do jeito que você configurar — não precisa ter relação com a posição do seu digi (pode marcar um ponto de encontro, um relay temporário, um alerta de área, etc.).</p>
@@ -335,6 +480,7 @@
         <button class="action" id="msgtab-save-btn-2" onclick="saveMsgTab()" data-i18n="btn_save">Salvar</button>
         <span id="msgtab-status-2" style="margin-left:10px; font-size:13px;"></span>
       </div>
+    </div>
     </div>
   </section>
 
@@ -388,6 +534,15 @@
             <input id="cfg-my-ssid" type="number" placeholder="7">
             <span class="hint" data-i18n="settings_ssid_hint" style="font-size:11px;">O número depois do traço no indicativo (ex: o "10" em LU6JMF-10) — identifica o equipamento, nada a ver com WiFi.</span>
           </div>
+          <div class="field">
+            <label data-i18n="settings_msg_path">Caminho (path) das mensagens, BLN e objetos</label>
+            <input id="cfg-msg-path" list="cfg-msg-path-list" placeholder="WIDE1-1,WIDE2-1" style="text-transform:uppercase;">
+            <datalist id="cfg-msg-path-list">
+              <option value="WIDE1-1,WIDE2-1"><option value="WIDE1-1"><option value="WIDE2-1"><option value="WIDE2-2">
+              <option value="RFONLY"><option value="TRACE1-1"><option value="TRACE2-2"><option value="RELAY"><option value="ECHO"><option value="GATE">
+            </datalist>
+            <span class="hint" data-i18n="settings_msg_path_hint" style="font-size:11px;">Igual ao "Path" da aba MSG da placa. Vazio = sem caminho (só direto).</span>
+          </div>
 
           <div class="section-title" data-i18n="settings_section_outbound">Rede pública (APRS-IS)</div>
           <div class="field checkbox">
@@ -425,7 +580,7 @@
         <tr><td data-i18n="about_github">Github:</td><td><a href="https://github.com/marceloferreirachile" target="_blank" rel="noopener">github.com/marceloferreirachile</a></td></tr>
         <tr><td data-i18n="about_whatsapp">WhatsApp:</td><td><a href="https://wa.me/5493442311119" target="_blank" rel="noopener">wa.me/5493442311119</a></td></tr>
         <tr><td data-i18n="about_donate">Donate:</td><td><a href="https://paypal.me/MarceloFerreira673" target="_blank" rel="noopener">paypal.me/MarceloFerreira673</a></td></tr>
-        <tr><td data-i18n="about_version_label">Version:</td><td>v1.1.3</td></tr>
+        <tr><td data-i18n="about_version_label">Version:</td><td id="about-version-cell">—</td></tr>
         <tr><td data-i18n="about_changes_label">Changes:</td><td data-i18n-html="about_changes_html"></td></tr>
       </table>
     </div>
@@ -453,7 +608,7 @@ const $ = (id) => document.getElementById(id);
 // ---------------------------------------------------------------------
 const TRANSLATIONS = {
   pt: {
-    app_title: "APRS Digipeater Dashboard",
+    app_title: "APRS Plus",
     nav_overview: "Visão geral", nav_rankings: "Rankings", nav_search: "Pesquisa",
     nav_history: "Histórico por data", nav_messages: "Mensagens", nav_settings: "Configurações",
     overview_chart_title: "Pacotes por dia (últimos 30 dias)",
@@ -480,6 +635,7 @@ const TRANSLATIONS = {
     settings_lat: "Latitude", settings_lon: "Longitude",
     settings_rx_host: "IP do digi (rede local)", settings_rx_port: "Porta TCP KISS (RX)",
     settings_section_tx: "Mensagens (opcional)", settings_my_callsign: "Seu indicativo (remetente)",
+    settings_msg_path: "Caminho (path) das mensagens, BLN e objetos", settings_msg_path_hint: "Igual ao \"Path\" da aba MSG da placa. Vazio = sem caminho (só direto).",
     settings_my_ssid: "SSID", settings_tx_port: "Porta TCP KISS (TX)",
     settings_section_outbound: "Rede pública (APRS-IS)", settings_outbound_enabled: "Ativar captura outbound",
     btn_save: "Salvar", btn_detect_pos: "Detectar posição automaticamente",
@@ -509,8 +665,10 @@ const TRANSLATIONS = {
     settings_ssid_hint: "O número depois do traço no indicativo (ex: o \"10\" em LU6JMF-10) — identifica o equipamento, nada a ver com WiFi.",
     settings_aprsis_radius: "Server Filter (raio, km)",
     settings_aprsis_radius_hint: "Igual ao Server Filter da aba IGATE do digi, mas é a conexão do dashboard com a rede — independente da dele. Padrão: 20km.",
-    bln_title: "Boletins automáticos (Alerts + News)",
-    bln_hint: "Repetem sozinhos no intervalo escolhido. Alerts (BLN1-4) mandam sempre no mesmo intervalo; News (NWS5-9) começam logo e depois vão espaçando cada vez mais. Texto realmente transmitido é limitado a ~50 caracteres — acima disso pode sair cortado no ar.",
+    bln_title: "Boletins (BLN1-4)",
+    bln_hint: "Repetem sozinhos sempre no mesmo intervalo escolhido. Texto transmitido limitado a ~50 caracteres — acima disso pode sair cortado no ar.",
+    sub_messages: "Mensagens", sub_bln: "Boletins (BLN1-4)", sub_news: "News (NEWS5-9)", sub_objects: "Objetos",
+    news_title: "News (NEWS5-9)", news_hint: "A 1ª sai logo; depois o espaço entre envios vai crescendo: 1×, 2×, 3×… o intervalo escolhido (igual ao firmware). No ar vão como BLN5…BLN9. Texto transmitido limitado a ~50 caracteres.",
     th_bln_slot: "Slot", th_bln_active: "Ativo", th_bln_text: "Texto", th_bln_interval: "Intervalo",
     th_bln_activefor: "Ativo por", th_bln_limit: "Limite envios", th_bln_sent: "Enviados",
     objects_title: "Objects (posições/marcadores independentes)",
@@ -524,10 +682,29 @@ const TRANSLATIONS = {
     about_author: "Autor:", about_callsign: "Indicativo:", about_country: "País:",
     about_github: "Github:", about_whatsapp: "WhatsApp:", about_donate: "Doação:",
     about_version_label: "Versão:", about_changes_label: "Mudanças:",
-    about_changes_html: "- Corrigido: a aba Sobre (versão/mudanças) ficava sempre em português, independente do idioma escolhido — agora traduz certinho pros três idiomas (PT/ES/EN)<br>- Nova aba Mensagens: BLN Alerts/News (9 slots, intervalo/limite/duração configuráveis) e Objects (4 slots, posição fixa ou minha localização)<br>- Contador de caracteres em tempo real nos campos de texto (BLN/Objects)<br>- Seletor visual de símbolo APRS nos Objects, com os ícones reais do conjunto aprs.fi (tabela primária e secundária)<br>- Corrigido: mensagem de texto recebida por RF de outra estação agora aparece na lista (antes só registrava o que você mesmo enviava)<br>- Simplificado: campo \"Frequência de envio\" removido dos Objects, ficou só o Intervalo (15/30/60 min)",
+    map_no_phg_tag: "sem PHG",
+    sort_hint: "Clique para ordenar por esta coluna (de novo inverte)",
+    map_no_phg_info: "Sem PHG: esta estação não envia PHG na baliza, então não há círculo teórico.",
+    map_lines: "Linhas de sinal (o ponto anda no sentido do sinal)",
+    map_compare: "Comparar com a minha estação", map_colors_other: "azul (RX) e rosa (TX) = esta estação; verde e laranja = a sua",
+    map_fit: "Enquadrar",
+    map_p95: "Ignorar extremos (percentil 95)", map_heat: "Mapa de calor (estações ouvidas)", map_last_path: "caminho do último pacote",
+    map_no_reach: "Sem dados de alcance desta estação neste período. Tente \"Tudo\", ou clique em outra estação (cinza).",
+    map_click_range: "clique para ver o alcance desta estação", map_loading: "carregando…", map_from_you: "de você", nav_map: "Mapa", map_station: "Estação", map_go: "Ver", map_back_mine: "voltar para a minha estação", map_see_range: "ver alcance desta estação", map_not_found: "Sem posição conhecida para esta estação no banco.", map_other_note: "Alcance tirado só dos pacotes que o APRS Plus recebeu (RF + rede no raio do filtro). Pode sair menor que o real.",
+    map_period: "Período", map_7d: "7 dias", map_30d: "30 dias", map_all: "Tudo", map_show: "Mostrar",
+    map_wave_rx: "Ondas RX (quem eu ouvi direto)", map_wave_tx: "Ondas TX (quem me ouviu direto)", map_phg: "Círculo PHG (teórico)",
+    map_relayed: "Estações ouvidas por digi", map_network: "Estações só da rede (APRS-IS)", map_labels: "Nomes sempre (senão só com zoom)",
+    map_anim: "Animação das ondas", map_summary: "Resumo do período", map_rx_direct: "RX direto", map_tx_direct: "TX direto",
+    map_stations: "estações", map_farthest: "mais longe", map_phg_yours: "da sua estação",
+    map_cat_both: "ouvi direto e me ouviu", map_cat_d: "ouvi direto", map_cat_t: "me ouviu direto", map_cat_r: "ouvida por digi", map_cat_n: "só na rede",
+    map_az: "azimute", map_heard_direct: "Ouvi direto", map_heard_relayed: "por digi", map_heard_me: "Me ouviu direto", map_on_net: "na rede",
+    map_last: "Último", map_no_phg: "sem PHG", map_too_far: "longe demais: fora das ondas (provável laço pela internet)",
+    map_open_aprsfi: "abrir no aprs.fi", map_no_pos_tx: "Me ouviram direto, mas sem posição no banco:",
+    map_legend_html: "<span class=\"map-dot\" style=\"background:#a855f7\"></span> roxo = ouvi direto <b>e</b> me ouviu direto.<br>As ondas vão, em cada direção, até a estação mais longe alcançada direto. O PHG é o alcance teórico declarado.<br>Clique numa estação para ver o alcance dela; passe o mouse para ver o resumo. O mapa de fundo (OpenStreetMap) precisa de internet.",
+    about_changes_html: "- Novo nome: APRS Plus (antes APRS Digipeater Dashboard), com logo novo<br>- Nova aba Mapa: estações no mapa e o alcance REAL em ondas — RX (quem você ouviu direto) e TX (quem ouviu você direto) — junto com o círculo do PHG<br>- TX contado do jeito certo: vale quem ouviu você PRIMEIRO; se o pacote chegou ao iGate por outro digi, conta esse digi, não o iGate<br>- Estações agrupadas quando o mapa está longe, para não virar bagunça; filtros de período (24 h, 7 dias, 30 dias, tudo)<br>- Na primeira vez que abre, copia suas configurações e histórico da pasta antiga (APRSDashboard), sem apagar nada",
   },
   es: {
-    app_title: "APRS Digipeater Dashboard",
+    app_title: "APRS Plus",
     nav_overview: "Resumen", nav_rankings: "Rankings", nav_search: "Búsqueda",
     nav_history: "Historial por fecha", nav_messages: "Mensajes", nav_settings: "Configuración",
     overview_chart_title: "Paquetes por día (últimos 30 días)",
@@ -554,6 +731,7 @@ const TRANSLATIONS = {
     settings_lat: "Latitud", settings_lon: "Longitud",
     settings_rx_host: "IP del digi (red local)", settings_rx_port: "Puerto TCP KISS (RX)",
     settings_section_tx: "Mensajes (opcional)", settings_my_callsign: "Tu indicativo (remitente)",
+    settings_msg_path: "Camino (path) de mensajes, BLN y objetos", settings_msg_path_hint: "Igual al \"Path\" de la pestaña MSG de la placa. Vacío = sin camino (solo directo).",
     settings_my_ssid: "SSID", settings_tx_port: "Puerto TCP KISS (TX)",
     settings_section_outbound: "Red pública (APRS-IS)", settings_outbound_enabled: "Activar captura outbound",
     btn_save: "Guardar", btn_detect_pos: "Detectar posición automáticamente",
@@ -583,8 +761,10 @@ const TRANSLATIONS = {
     settings_ssid_hint: "El número después del guion en el indicativo (ej: el \"10\" en LU6JMF-10) — identifica el equipo, nada que ver con WiFi.",
     settings_aprsis_radius: "Server Filter (radio, km)",
     settings_aprsis_radius_hint: "Igual al Server Filter de la pestaña IGATE del digi, pero es la conexión del dashboard con la red — independiente de la de él. Por defecto: 20km.",
-    bln_title: "Boletines automáticos (Alerts + News)",
-    bln_hint: "Se repiten solos en el intervalo elegido. Alerts (BLN1-4) mandan siempre en el mismo intervalo; News (NEWS5-9) empiezan enseguida y después van espaciando cada vez más. El texto realmente transmitido está limitado a ~50 caracteres — más que eso puede salir cortado en el aire.",
+    bln_title: "Boletines (BLN1-4)",
+    bln_hint: "Se repiten solos siempre en el mismo intervalo elegido. Texto transmitido limitado a ~50 caracteres — más que eso puede salir cortado en el aire.",
+    sub_messages: "Mensajes", sub_bln: "Boletines (BLN1-4)", sub_news: "News (NEWS5-9)", sub_objects: "Objetos",
+    news_title: "News (NEWS5-9)", news_hint: "La 1ª sale enseguida; después el espacio entre envíos va creciendo: 1×, 2×, 3×… el intervalo elegido (igual al firmware). En el aire van como BLN5…BLN9. Texto transmitido limitado a ~50 caracteres.",
     th_bln_slot: "Slot", th_bln_active: "Activo", th_bln_text: "Texto", th_bln_interval: "Intervalo",
     th_bln_activefor: "Activo por", th_bln_limit: "Límite de envíos", th_bln_sent: "Enviados",
     objects_title: "Objects (posiciones/marcadores independientes)",
@@ -598,10 +778,29 @@ const TRANSLATIONS = {
     about_author: "Autor:", about_callsign: "Indicativo:", about_country: "País:",
     about_github: "Github:", about_whatsapp: "WhatsApp:", about_donate: "Donación:",
     about_version_label: "Versión:", about_changes_label: "Cambios:",
-    about_changes_html: "- Corregido: la pestaña Sobre (versión/cambios) quedaba siempre en portugués, sin importar el idioma elegido — ahora traduce bien a los tres idiomas (PT/ES/EN)<br>- Nueva pestaña Mensajes: BLN Alerts/News (9 slots, intervalo/límite/duración configurables) y Objects (4 slots, posición fija o mi ubicación)<br>- Contador de caracteres en tiempo real en los campos de texto (BLN/Objects)<br>- Selector visual de símbolo APRS en los Objects, con los íconos reales del set aprs.fi (tabla primaria y secundaria)<br>- Corregido: el mensaje de texto recibido por RF de otra estación ahora aparece en la lista (antes solo registraba lo que vos mismo enviabas)<br>- Simplificado: se eliminó el campo \"Frecuencia de envío\" de los Objects, quedó solo el Intervalo (15/30/60 min)",
+    map_no_phg_tag: "sin PHG",
+    sort_hint: "Hacé clic para ordenar por esta columna (de nuevo invierte)",
+    map_no_phg_info: "Sin PHG: esta estación no envía PHG en la baliza, así que no hay círculo teórico.",
+    map_lines: "Líneas de señal (el punto va en el sentido de la señal)",
+    map_compare: "Comparar con mi estación", map_colors_other: "azul (RX) y rosa (TX) = esta estación; verde y naranja = la tuya",
+    map_fit: "Encuadrar",
+    map_p95: "Ignorar extremos (percentil 95)", map_heat: "Mapa de calor (estaciones escuchadas)", map_last_path: "camino del último paquete",
+    map_no_reach: "Sin datos de alcance de esta estación en este período. Probá \"Todo\", o hacé clic en otra estación (gris).",
+    map_click_range: "hacé clic para ver el alcance de esta estación", map_loading: "cargando…", map_from_you: "de vos", nav_map: "Mapa", map_station: "Estación", map_go: "Ver", map_back_mine: "volver a mi estación", map_see_range: "ver alcance de esta estación", map_not_found: "No hay posición conocida de esta estación en la base.", map_other_note: "Alcance obtenido solo de los paquetes que recibió APRS Plus (RF + red en el radio del filtro). Puede salir menor que el real.",
+    map_period: "Período", map_7d: "7 días", map_30d: "30 días", map_all: "Todo", map_show: "Mostrar",
+    map_wave_rx: "Ondas RX (a quién escuché directo)", map_wave_tx: "Ondas TX (quién me escuchó directo)", map_phg: "Círculo PHG (teórico)",
+    map_relayed: "Estaciones escuchadas por digi", map_network: "Estaciones solo de la red (APRS-IS)", map_labels: "Nombres siempre (si no, solo con zoom)",
+    map_anim: "Animación de las ondas", map_summary: "Resumen del período", map_rx_direct: "RX directo", map_tx_direct: "TX directo",
+    map_stations: "estaciones", map_farthest: "más lejos", map_phg_yours: "de tu estación",
+    map_cat_both: "escuché directo y me escuchó", map_cat_d: "escuché directo", map_cat_t: "me escuchó directo", map_cat_r: "escuchada por digi", map_cat_n: "solo en la red",
+    map_az: "azimut", map_heard_direct: "Escuché directo", map_heard_relayed: "por digi", map_heard_me: "Me escuchó directo", map_on_net: "en la red",
+    map_last: "Último", map_no_phg: "sin PHG", map_too_far: "demasiado lejos: fuera de las ondas (probable bucle por internet)",
+    map_open_aprsfi: "abrir en aprs.fi", map_no_pos_tx: "Me escucharon directo, pero sin posición en la base:",
+    map_legend_html: "<span class=\"map-dot\" style=\"background:#a855f7\"></span> violeta = escuché directo <b>y</b> me escuchó directo.<br>Las ondas llegan, en cada dirección, hasta la estación más lejana alcanzada directo. El PHG es el alcance teórico declarado.<br>Hacé clic en una estación para ver su alcance; pasá el mouse para ver el resumen. El mapa de fondo (OpenStreetMap) necesita internet.",
+    about_changes_html: "- Nuevo nombre: APRS Plus (antes APRS Digipeater Dashboard), con logo nuevo<br>- Nueva pestaña Mapa: estaciones en el mapa y el alcance REAL en ondas — RX (a quién escuchaste directo) y TX (quién te escuchó directo) — junto con el círculo del PHG<br>- TX contado correctamente: cuenta quién te escuchó PRIMERO; si el paquete llegó al iGate por otro digi, cuenta ese digi, no el iGate<br>- Estaciones agrupadas cuando el mapa está lejos, para que no sea un lío; filtros de período (24 h, 7 días, 30 días, todo)<br>- La primera vez que abre, copia tu configuración e historial de la carpeta anterior (APRSDashboard), sin borrar nada",
   },
   en: {
-    app_title: "APRS Digipeater Dashboard",
+    app_title: "APRS Plus",
     nav_overview: "Overview", nav_rankings: "Rankings", nav_search: "Search",
     nav_history: "History by date", nav_messages: "Messages", nav_settings: "Settings",
     overview_chart_title: "Packets per day (last 30 days)",
@@ -628,6 +827,7 @@ const TRANSLATIONS = {
     settings_lat: "Latitude", settings_lon: "Longitude",
     settings_rx_host: "Digi IP (local network)", settings_rx_port: "TCP KISS port (RX)",
     settings_section_tx: "Messages (optional)", settings_my_callsign: "Your callsign (sender)",
+    settings_msg_path: "Path for messages, BLN and objects", settings_msg_path_hint: "Same as the \"Path\" in the board's MSG tab. Empty = no path (direct only).",
     settings_my_ssid: "SSID", settings_tx_port: "TCP KISS port (TX)",
     settings_section_outbound: "Public network (APRS-IS)", settings_outbound_enabled: "Enable outbound capture",
     btn_save: "Save", btn_detect_pos: "Auto-detect position",
@@ -657,8 +857,10 @@ const TRANSLATIONS = {
     settings_ssid_hint: "The number after the dash in the callsign (e.g. the \"10\" in LU6JMF-10) — identifies the device, nothing to do with WiFi.",
     settings_aprsis_radius: "Server Filter (radius, km)",
     settings_aprsis_radius_hint: "Same idea as the Server Filter on the digi's IGATE tab, but this is the dashboard's own connection to the network — independent of the digi's. Default: 20km.",
-    bln_title: "Automatic bulletins (Alerts + News)",
-    bln_hint: "They repeat on their own at the chosen interval. Alerts (BLN1-4) always send at the same interval; News (NEWS5-9) start right away and then space out more and more. The text actually transmitted is limited to ~50 characters — beyond that it may get cut off on the air.",
+    bln_title: "Bulletins (BLN1-4)",
+    bln_hint: "They repeat on their own, always at the same chosen interval. Transmitted text is limited to ~50 characters — beyond that it may get cut off on the air.",
+    sub_messages: "Messages", sub_bln: "Bulletins (BLN1-4)", sub_news: "News (NEWS5-9)", sub_objects: "Objects",
+    news_title: "News (NEWS5-9)", news_hint: "The 1st goes out right away; then the gap between sends grows: 1×, 2×, 3×… the chosen interval (same as the firmware). On air they go as BLN5…BLN9. Transmitted text is limited to ~50 characters.",
     th_bln_slot: "Slot", th_bln_active: "Active", th_bln_text: "Text", th_bln_interval: "Interval",
     th_bln_activefor: "Active for", th_bln_limit: "Send limit", th_bln_sent: "Sent",
     objects_title: "Objects (independent positions/markers)",
@@ -672,11 +874,30 @@ const TRANSLATIONS = {
     about_author: "Author:", about_callsign: "Callsign:", about_country: "Country:",
     about_github: "Github:", about_whatsapp: "WhatsApp:", about_donate: "Donate:",
     about_version_label: "Version:", about_changes_label: "Changes:",
-    about_changes_html: "- Fixed: the About tab (version/changes) always showed in Portuguese regardless of the chosen language — now translates properly into all three languages (PT/ES/EN)<br>- New Messages tab: BLN Alerts/News (9 slots, configurable interval/limit/duration) and Objects (4 slots, fixed position or my location)<br>- Live character counter on text fields (BLN/Objects)<br>- Visual APRS symbol picker on Objects, using the real aprs.fi icon set (primary and secondary table)<br>- Fixed: a text message received via RF from another station now shows up in the list (previously only tracked what you sent yourself)<br>- Simplified: the \"Send frequency\" field was removed from Objects, leaving just the Interval (15/30/60 min)",
+    map_no_phg_tag: "no PHG",
+    sort_hint: "Click to sort by this column (again to reverse)",
+    map_no_phg_info: "No PHG: this station does not send PHG in its beacon, so there is no theoretical circle.",
+    map_lines: "Signal lines (the dot moves in the direction of the signal)",
+    map_compare: "Compare with my station", map_colors_other: "blue (RX) and pink (TX) = this station; green and orange = yours",
+    map_fit: "Fit to view",
+    map_p95: "Ignore outliers (95th percentile)", map_heat: "Heatmap (stations heard)", map_last_path: "last packet path",
+    map_no_reach: "No range data for this station in this period. Try \"All\", or click another station (gray).",
+    map_click_range: "click to see this station's range", map_loading: "loading…", map_from_you: "from you", nav_map: "Map", map_station: "Station", map_go: "Go", map_back_mine: "back to my station", map_see_range: "see this station's range", map_not_found: "No known position for this station in the database.", map_other_note: "Range taken only from packets APRS Plus received (RF + network within the filter radius). It may come out smaller than the real one.",
+    map_period: "Period", map_7d: "7 days", map_30d: "30 days", map_all: "All", map_show: "Show",
+    map_wave_rx: "RX waves (who I heard directly)", map_wave_tx: "TX waves (who heard me directly)", map_phg: "PHG circle (theoretical)",
+    map_relayed: "Stations heard via digi", map_network: "Network-only stations (APRS-IS)", map_labels: "Always show names (otherwise only when zoomed)",
+    map_anim: "Wave animation", map_summary: "Period summary", map_rx_direct: "RX direct", map_tx_direct: "TX direct",
+    map_stations: "stations", map_farthest: "farthest", map_phg_yours: "of your station",
+    map_cat_both: "heard directly and heard me", map_cat_d: "heard directly", map_cat_t: "heard me directly", map_cat_r: "heard via digi", map_cat_n: "network only",
+    map_az: "azimuth", map_heard_direct: "Heard directly", map_heard_relayed: "via digi", map_heard_me: "Heard me directly", map_on_net: "on network",
+    map_last: "Last", map_no_phg: "no PHG", map_too_far: "too far: left out of the waves (likely an internet loop)",
+    map_open_aprsfi: "open on aprs.fi", map_no_pos_tx: "Heard me directly, but no position in the database:",
+    map_legend_html: "<span class=\"map-dot\" style=\"background:#a855f7\"></span> purple = heard directly <b>and</b> heard me directly.<br>In each direction the waves reach the farthest station reached directly. PHG is the declared theoretical range.<br>Click a station to see its range; hover to see a summary. The background map (OpenStreetMap) needs internet.",
+    about_changes_html: "- New name: APRS Plus (formerly APRS Digipeater Dashboard), with a new logo<br>- New Map tab: stations on a map and your REAL range as waves — RX (who you heard directly) and TX (who heard you directly) — next to the PHG circle<br>- TX counted correctly: what counts is who heard you FIRST; if the packet reached the iGate through another digi, that digi counts, not the iGate<br>- Stations are grouped when zoomed out so it doesn't get messy; period filters (24 h, 7 days, 30 days, all)<br>- The first time it opens, it copies your settings and history from the old folder (APRSDashboard), deleting nothing",
   },
 };
 
-let currentLang = localStorage.getItem('aprs_dashboard_lang') || 'pt';
+let currentLang = localStorage.getItem('aprs_dashboard_lang') || 'pt';  // key kept from 1.x so the chosen language survives the rename
 
 function t(key) {
   return (TRANSLATIONS[currentLang] && TRANSLATIONS[currentLang][key]) || TRANSLATIONS.pt[key] || key;
@@ -700,6 +921,7 @@ function setLang(lang) {
   if ($('tab-search').classList.contains('active')) runSearch();
   if ($('tab-history').classList.contains('active')) loadHistoryDates();
   if ($('tab-messages').classList.contains('active')) { loadMessages(); loadMsgTab(); }
+  if ($('tab-map').classList.contains('active')) mapRender(false);
 }
 
 document.querySelectorAll('.lang-switch button').forEach(btn => {
@@ -720,6 +942,8 @@ document.querySelectorAll('nav button').forEach(btn => {
     if (btn.dataset.tab === 'settings') loadSettings();
     if (btn.dataset.tab === 'about') loadAbout();
     if (btn.dataset.tab === 'esp32log') loadEsp32Log();
+    document.body.classList.toggle('map-full', btn.dataset.tab === 'map');
+    if (btn.dataset.tab === 'map') mapShow();
   });
 });
 
@@ -789,7 +1013,7 @@ async function loadOverview() {
 let lastHeardPage = 1;
 async function loadLastHeard(page = 1) {
   lastHeardPage = page;
-  const data = await jget(`/api/last_heard?page=${page}&page_size=50`);
+  const data = await jget(`/api/last_heard?page=${page}&page_size=10`);  // 2.0.0: páginas pequenas
   $('last-heard-body').innerHTML = data.rows.length ? data.rows.map(r => `
     <tr>
       <td>${fmtDate(r.ts)}</td>
@@ -803,11 +1027,8 @@ async function loadLastHeard(page = 1) {
 
   const pagerEl = $('last-heard-pager');
   if (data.pages <= 1) { pagerEl.innerHTML = ''; return; }
-  let html = '';
-  for (let p = 1; p <= data.pages; p++) {
-    html += `<button type="button" class="${p === data.page ? 'active' : ''}" onclick="loadLastHeard(${p})">${p}</button>`;
-  }
-  pagerEl.innerHTML = html;
+  pagerEl.innerHTML = pagerHtml(data.page, data.pages, 'loadLastHeard') +
+    `<span class="pinfo">${(data.page - 1) * data.page_size + 1}–${Math.min(data.page * data.page_size, data.total)} / ${data.total}</span>`;
 }
 
 function rowsMostHeard(list) {
@@ -815,26 +1036,28 @@ function rowsMostHeard(list) {
   return list.map(r => `<tr><td>${stationLinks(r.station)}</td><td>${r.packets} pkts</td></tr>`).join('');
 }
 
+// 2.0.0: ranking com medalha (1º/2º/3º) e barra proporcional (distância ou pacotes).
+function rankBadge(i) { return `<span class="rank${i < 3 ? ' r' + (i + 1) : ''}">${i + 1}</span>`; }
+function barCell(val, max, label) {
+  const w = max > 0 ? Math.max(4, Math.round(val / max * 100)) : 0;
+  return `<td class="barcell"><span class="bar" style="width:${w}%"></span><span class="v">${label}</span></td>`;
+}
+function rowsDx(list) {
+  if (!list.length) return `<tr><td class="empty" colspan="5">${t('txt_no_data')}</td></tr>`;
+  const max = Math.max(...list.map(r => r.best_km || 0));
+  return list.map((r, i) => `<tr><td>${rankBadge(i)}</td><td>${stationLinks(r.station)}</td>${barCell(r.best_km || 0, max, fmtKm(r.best_km))}<td>${r.packets}</td><td class="muted-date">${r.first_seen.slice(0, 10)}</td></tr>`).join('');
+}
+function rowsMost(list) {
+  if (!list.length) return `<tr><td class="empty" colspan="4">${t('txt_no_data')}</td></tr>`;
+  const max = Math.max(...list.map(r => r.packets || 0));
+  return list.map((r, i) => `<tr><td>${rankBadge(i)}</td><td>${stationLinks(r.station)}</td>${barCell(r.packets || 0, max, r.packets)}<td class="muted-date">${fmtDate(r.last_seen)}</td></tr>`).join('');
+}
+
 async function loadRankings() {
-  const dxOut = await jget('/api/rankings/dx?direction=outbound&limit=20');
-  $('dx-outbound').innerHTML = dxOut.length ? dxOut.map((r, i) => `
-    <tr><td>${i + 1}</td><td>${stationLinks(r.station)}</td><td>${fmtKm(r.best_km)}</td><td>${r.packets}</td><td>${r.first_seen.slice(0,10)}</td></tr>
-  `).join('') : `<tr><td class="empty" colspan="5">${t('txt_no_data')}</td></tr>`;
-
-  const dxIn = await jget('/api/rankings/dx?direction=inbound&limit=20');
-  $('dx-inbound').innerHTML = dxIn.length ? dxIn.map((r, i) => `
-    <tr><td>${i + 1}</td><td>${stationLinks(r.station)}</td><td>${fmtKm(r.best_km)}</td><td>${r.packets}</td><td>${r.first_seen.slice(0,10)}</td></tr>
-  `).join('') : `<tr><td class="empty" colspan="5">${t('txt_no_data')}</td></tr>`;
-
-  const mostOut = await jget('/api/rankings/most_heard?direction=outbound&limit=30');
-  $('most-outbound').innerHTML = mostOut.length ? mostOut.map((r, i) => `
-    <tr><td>${i + 1}</td><td>${stationLinks(r.station)}</td><td>${r.packets}</td><td>${fmtDate(r.last_seen)}</td></tr>
-  `).join('') : `<tr><td class="empty" colspan="4">${t('txt_no_data')}</td></tr>`;
-
-  const mostIn = await jget('/api/rankings/most_heard?direction=inbound&limit=30');
-  $('most-inbound').innerHTML = mostIn.length ? mostIn.map((r, i) => `
-    <tr><td>${i + 1}</td><td>${stationLinks(r.station)}</td><td>${r.packets}</td><td>${fmtDate(r.last_seen)}</td></tr>
-  `).join('') : `<tr><td class="empty" colspan="4">${t('txt_no_data')}</td></tr>`;
+  $('dx-outbound').innerHTML = rowsDx(await jget('/api/rankings/dx?direction=outbound&limit=50'));
+  $('dx-inbound').innerHTML = rowsDx(await jget('/api/rankings/dx?direction=inbound&limit=50'));
+  $('most-outbound').innerHTML = rowsMost(await jget('/api/rankings/most_heard?direction=outbound&limit=50'));
+  $('most-inbound').innerHTML = rowsMost(await jget('/api/rankings/most_heard?direction=inbound&limit=50'));
 }
 
 async function runSearch() {
@@ -942,7 +1165,7 @@ const BLN_INTERVAL_OPTS = [300, 600, 900, 1800, 3600];
 const ACTIVE_FOR_OPTS = [24, 36, 48, 72];
 const OBJ_INTERVAL_OPTS = [900, 1800, 3600];
 
-function blnLabel(bi) { return bi < 4 ? `BLN${bi + 1}` : `NWS${bi + 1}`; }
+function blnLabel(bi) { return bi < 4 ? `BLN${bi + 1}` : `NEWS${bi + 1}`; }  // 2.0.0: rótulo NEWS como no firmware (no ar vai BLN5..BLN9)
 function minLabel(sec) { return `${sec / 60} min`; }
 function hourLabel(h) { return `${h}h`; }
 
@@ -959,7 +1182,7 @@ async function loadMsgTab() {
 }
 
 function renderBlnTable() {
-  const rows = (msgTabData.bln || []).map((slot, bi) => {
+  const rowHtml = (msgTabData.bln || []).map((slot, bi) => {
     const text = slot.text || '';
     const over = text.length > 50;
     return `
@@ -971,12 +1194,14 @@ function renderBlnTable() {
         <div class="char-count ${over ? 'over' : ''}" id="bln-count-${bi}">${text.length} / 50</div>
       </td>
       <td>${selectHtml(`bln-interval-${bi}`, BLN_INTERVAL_OPTS, slot.interval || 1800, minLabel)}</td>
-      <td>${selectHtml(`bln-activefor-${bi}`, ACTIVE_FOR_OPTS, slot.active_for || 24, hourLabel)}</td>
+      <td>${selectHtml(`bln-activefor-${bi}`, ACTIVE_FOR_OPTS, slot.active_for || 72, hourLabel)}</td>
       <td><input type="number" id="bln-limit-${bi}" min="0" value="${slot.limit || 0}" style="width:70px;"></td>
       <td>${slot.sent || 0}</td>
     </tr>`;
-  }).join('');
-  $('bln-table-body').innerHTML = rows;
+  });
+  // BLN1-4 na tela Boletins, NEWS5-9 na tela News (mesmos campos/ids: o Salvar é um só).
+  $('bln-table-body').innerHTML = rowHtml.slice(0, 4).join('');
+  $('news-table-body').innerHTML = rowHtml.slice(4).join('');
 }
 
 function updateBlnCharCount(bi) {
@@ -1165,8 +1390,8 @@ function collectMsgTabPayload() {
 }
 
 async function saveMsgTab() {
-  const btns = [$('msgtab-save-btn'), $('msgtab-save-btn-2')];
-  const statusEls = [$('msgtab-status'), $('msgtab-status-2')];
+  const btns = [$('msgtab-save-btn'), $('msgtab-save-btn-2'), $('msgtab-save-btn-3')];
+  const statusEls = [$('msgtab-status'), $('msgtab-status-2'), $('msgtab-status-3')];
   btns.forEach(b => b.disabled = true);
   statusEls.forEach(s => s.textContent = t('txt_saving'));
   try {
@@ -1206,6 +1431,7 @@ async function loadSettings() {
   $('cfg-my-callsign').value = s.messaging_my_callsign || '';
   $('cfg-my-ssid').value = s.messaging_my_ssid ?? '';
   $('cfg-tx-port').value = s.messaging_tx_port ?? 8002;
+  $('cfg-msg-path').value = s.messaging_path ?? 'WIDE1-1,WIDE2-1';
   $('cfg-aprsis-enabled').checked = s.aprs_is_enabled !== false;
   $('cfg-aprsis-radius').value = s.aprs_is_radius_km ?? 20;
 
@@ -1260,6 +1486,7 @@ async function saveSettings() {
     // TX usa o mesmo IP do digi que o RX — um único campo de IP na tela.
     messaging_tx_host: host,
     messaging_tx_port: $('cfg-tx-port').value || null,
+    messaging_path: ($('cfg-msg-path').value || '').trim().toUpperCase(),
     aprs_is_enabled: $('cfg-aprsis-enabled').checked,
     aprs_is_radius_km: $('cfg-aprsis-radius').value || 20,
     aprs_is_filter: '',
@@ -1343,6 +1570,7 @@ async function loadAbout() {
   currentVersion = v.version;
   githubRepo = v.github_repo;
   $('about-version').textContent = `v${currentVersion}`;
+  $('about-version-cell').textContent = `v${currentVersion}`;
 }
 
 async function checkForUpdates() {
@@ -1387,7 +1615,496 @@ async function loadEsp32Log() {
   }
 }
 
+// ---------------------------------------------------------------------
+// 2.0.0: aba Mapa — alcance real (RX/TX) em ondas + PHG
+// ---------------------------------------------------------------------
+const MAP_R = 6371, MAP_NS = 36, MAP_MAXKM = 800;  // > 800 km: provável laço pela internet, fica fora das ondas
+const mapRad = d => d * Math.PI / 180, mapDeg = r => r * 180 / Math.PI;
+function mapDist(a, b, c, d) { const p = mapRad(c - a), q = mapRad(d - b); const x = Math.sin(p/2)**2 + Math.cos(mapRad(a)) * Math.cos(mapRad(c)) * Math.sin(q/2)**2; return 2 * MAP_R * Math.asin(Math.sqrt(x)); }
+function mapBrg(a, b, c, d) { const y = Math.sin(mapRad(d - b)) * Math.cos(mapRad(c)); const x = Math.cos(mapRad(a)) * Math.sin(mapRad(c)) - Math.sin(mapRad(a)) * Math.cos(mapRad(c)) * Math.cos(mapRad(d - b)); return (mapDeg(Math.atan2(y, x)) + 360) % 360; }
+function mapDest(a, b, br, km) { const d = km / MAP_R, t = mapRad(br), p1 = mapRad(a), l1 = mapRad(b); const p2 = Math.asin(Math.sin(p1) * Math.cos(d) + Math.cos(p1) * Math.sin(d) * Math.cos(t)); const l2 = l1 + Math.atan2(Math.sin(t) * Math.sin(d) * Math.cos(p1), Math.cos(d) - Math.sin(p1) * Math.sin(p2)); return [mapDeg(p2), mapDeg(l2)]; }
+// PHG range (APRS spec / Xastir formula, gain converted from dB)
+function mapPhgKm(s) { if (!s) return 0; const p = (+s[0]) ** 2, h = 10 * 2 ** (+s[1]), g = 10 ** ((+s[2]) / 10); return Math.sqrt(2 * h * Math.sqrt((p / 10) * (g / 2))) * 1.609; }
+
+const MAP_COL = { both: '#a855f7', d: '#22c55e', t: '#f97316', r: '#94a3b8', n: '#3b82f6' };
+const MAP_COL_OTHER = { both: '#a855f7', d: '#38bdf8', t: '#ec4899', r: '#94a3b8', n: '#3b82f6' };  // outra estação: azul/rosa, como as ondas dela
+let mapLinks = [];  // linhas de sinal: { s: estação, rx: bool, tx: bool }
+let mapObj = null, mapData = null, mapHours = 720, mapCluster = null, mapSel = null, mapSelPhg = null, mapHomePhg = null, mapHomeMk = null;
+let mapProfRx = null, mapProfTx = null, mapAnimOn = false, mapLastZ = 0;
+let mapPopupOpen = false;  // a atualização automática não fecha o balão que você está lendo
+let mapStation = '';  // '' = a estação do próprio app
+let mapReq = 0;
+let mapUserMoved = false, mapFitting = false;  // se você mexeu no mapa, o redimensionar não reenquadra
+let mapMine = null, mapMineMk = null;
+let mapMineData = null, mapProfMineRx = null, mapProfMineTx = null;  // comparar: as SUAS ondas junto com as da outra estação  // posição da estação do app (para distância/azimute das outras)
+
+function mapCat(s) { if (s.d && s.t) return 'both'; if (s.d) return 'd'; if (s.t) return 't'; if (s.r) return 'r'; if (s.n) return 'n'; return null; }
+
+function mapP95(list) {
+  if (!$('map-p95').checked || list.length < 5) return list;  // poucas estações: não corta nada
+  const d = list.map(s => s.km).sort((a, b) => a - b);
+  const lim = d[Math.min(d.length - 1, Math.ceil(0.95 * d.length) - 1)];
+  return list.filter(s => s.km <= lim);
+}
+
+// Mapa de calor: as estações que a estação em foco ouviu direto, mais "quentes" quanto mais pacotes.
+let mapHeat = null;
+function mapDrawHeat(list) {
+  if (mapHeat) { mapObj.removeLayer(mapHeat); mapHeat = null; }
+  if (!$('map-heat').checked || typeof L.heatLayer !== 'function') return;
+  const max = Math.max(1, ...list.map(s => s.d));
+  const pts = list.filter(s => s.d).map(s => [s.la, s.lo, 0.35 + 0.65 * Math.log(1 + s.d) / Math.log(1 + max)]);
+  mapHeat = L.heatLayer(pts, { radius: 28, blur: 22, maxZoom: 11, minOpacity: 0.35 }).addTo(mapObj);
+}
+
+// Caminho do último pacote da estação (passar o mouse): origem -> digis -> quem recebeu.
+const mapPathCache = {};
+let mapPathLayer = null;
+async function mapShowPath(call, marker) {
+  let d = mapPathCache[call];
+  if (!d) { try { d = mapPathCache[call] = await jget('/api/map/path/' + encodeURIComponent(call)); } catch (e) { return; } }
+  mapHidePath();
+  const pts = (d.hops || []).filter(h => h.la !== null).map(h => [h.la, h.lo]);
+  const chain = (d.hops || []).map(h => h.c).join(' → ');
+  if (marker && chain) marker.setTooltipContent(`<b>${call}</b> · ${t('map_last_path')}<br>${chain}<br><span style="opacity:.7">${t('map_click_range')}</span>`);
+  if (pts.length < 2) return;
+  mapPathLayer = L.layerGroup([
+    L.polyline(pts, { color: '#0f172a', weight: 6, opacity: 0.55, interactive: false }),
+    L.polyline(pts, { color: '#fde047', weight: 3, dashArray: '2 8', lineCap: 'round', interactive: false }),
+    ...pts.slice(1, -1).map(p => L.circleMarker(p, { radius: 5, color: '#0f172a', weight: 2, fillColor: '#fde047', fillOpacity: 1, interactive: false })),
+  ]).addTo(mapObj);
+}
+function mapHidePath() { if (mapPathLayer) { mapObj.removeLayer(mapPathLayer); mapPathLayer = null; } }
+
+function mapProfile(list, H) {
+  const r = new Array(MAP_NS).fill(0);
+  for (const s of list) { const i = Math.floor(s.az / 360 * MAP_NS) % MAP_NS; if (s.km > r[i]) r[i] = s.km; }
+  const w = [1, 0.85, 0.6, 0.35];  // spreads each point a bit to the neighbouring directions, so the wave is smooth
+  const o = r.map((v, i) => { let m = v; for (let k = 1; k < w.length; k++) m = Math.max(m, w[k] * Math.max(r[(i + MAP_NS - k) % MAP_NS], r[(i + k) % MAP_NS])); return m; });
+  return o.some(v => v > 0) ? o : null;
+}
+
+function mapInit() {
+  if (mapObj) return;
+  mapObj = L.map('map-leaflet', { zoomControl: true, zoomSnap: 0.25, zoomDelta: 0.5 }).setView([0, 0], 2);  // passos de zoom menores: o enquadramento automático aproveita melhor a tela
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap' }).addTo(mapObj);
+  mapLastZ = mapObj.getZoom();
+  mapObj.on('popupopen', () => mapPopupOpen = true); mapObj.on('popupclose', () => mapPopupOpen = false);
+  mapObj.on('zoomend', () => { const z = mapObj.getZoom(); if ((z >= 10) !== (mapLastZ >= 10)) mapRender(false); mapLastZ = z; });
+  mapObj.on('resize', mapSizeCanvas);
+  mapObj.on('dragstart', () => { mapUserMoved = true; });
+  mapObj.on('zoomstart', () => { if (!mapFitting) mapUserMoved = true; });
+  const FitCtl = L.Control.extend({ options: { position: 'topleft' }, onAdd() {
+    const b = L.DomUtil.create('a', 'leaflet-bar map-fit-btn'); b.innerHTML = '⤢'; b.title = t('map_fit'); b.href = '#';
+    b.style.cssText = 'display:block;width:30px;height:30px;background:#fff;color:#333;';
+    L.DomEvent.on(b, 'click', e => { L.DomEvent.preventDefault(e); L.DomEvent.stopPropagation(e); mapFit(); });
+    return b; } });
+  new FitCtl().addTo(mapObj);
+  window.addEventListener('resize', () => { if ($('tab-map').classList.contains('active')) mapLayout(!mapUserMoved); });
+  document.querySelectorAll('#map-per button').forEach(b => b.onclick = () => {
+    document.querySelectorAll('#map-per button').forEach(x => x.classList.remove('on')); b.classList.add('on');
+    mapHours = +b.dataset.h; mapLoad(true);
+  });
+  ['map-rel', 'map-net', 'map-lbl', 'map-phg'].forEach(id => $(id).onchange = () => mapRender(false));
+  $('map-cmp').onchange = () => mapLoad(true);
+  $('map-p95').onchange = () => mapRender(true);
+  $('map-heat').onchange = () => mapRender(false);
+  $('map-st-go').onclick = () => mapGoStation($('map-st').value);
+  $('map-st').addEventListener('keydown', e => { if (e.key === 'Enter') mapGoStation($('map-st').value); });
+  $('map-st').addEventListener('change', () => mapGoStation($('map-st').value));
+  jget('/api/map/stations').then(list => { $('map-st-list').innerHTML = list.map(c => `<option value="${c}">`).join(''); }).catch(() => {});
+}
+
+function mapGoStation(call) {
+  call = (call || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
+  mapStation = call;
+  mapUserMoved = false;
+  if (call) $('map-st-info').innerHTML = `<b>${call}</b> — ${t('map_loading')}`;
+  mapLoad(true);
+}
+
+function mapStInfo(d) {
+  const el = $('map-st-info');
+  if (d.mine && d.home) mapMine = d.home;
+  if (d.mine) { el.innerHTML = ''; if (!mapStation) $('map-st').value = d.home ? d.home.c : ''; return; }
+  const back = `<a onclick="$('map-st').value='';mapGoStation('')">← ${t('map_back_mine')}</a>`;
+  if (!d.home) { el.innerHTML = `<span style="color:var(--warn)">${t('map_not_found')}</span><br>${back}`; return; }
+  const H = d.home, M = mapMine;
+  const rel = M ? `${mapDist(M.la, M.lo, H.la, H.lo).toFixed(0)} km ${t('map_from_you')}, ${t('map_az')} ${mapBrg(M.la, M.lo, H.la, H.lo).toFixed(0)}°<br>` : '';
+  const ph = H.phg ? `PHG${H.phg} ≈ ${mapPhgKm(H.phg).toFixed(0)} km<br>` : `<span style="color:var(--muted)">${t('map_no_phg_info')}</span><br>`;
+  el.innerHTML = `<div class="map-stat" style="color:var(--text)"><b style="font-size:15px">${H.c}</b><br>${rel}${ph}` +
+    `<a href="${aprsfiUrl(H.c)}" target="_blank" rel="noopener">${t('map_open_aprsfi')}</a></div>` +
+    (d.stations.length ? '' : `<span style="color:var(--warn)">${t('map_no_reach')}</span><br>`) +
+    `<span><span class="map-dot" style="background:#38bdf8"></span> <span class="map-dot" style="background:#ec4899"></span> ${t('map_colors_other')}</span><br>` +
+    `${back}<br><span>${t('map_other_note')}</span>`;
+}
+
+// Altura do mapa = o que sobra da janela (responsivo); no celular o CSS empilha.
+function mapLayout(refit) {
+  const wrap = document.querySelector('.map-wrap');
+  if (window.innerWidth > 800) {
+    const top = wrap.getBoundingClientRect().top;
+    wrap.style.height = Math.max(420, window.innerHeight - top - 16) + 'px';
+  } else wrap.style.height = '';
+  if (!mapObj) return;
+  mapObj.invalidateSize(); mapSizeCanvas();
+  if (refit) mapFit();
+}
+
+// Enquadra a estação + as ondas visíveis inteiras (não só os pontos).
+function mapFit() {
+  if (!mapObj || !mapData || !mapData.home) return;
+  const H = mapData.home, pts = [[H.la, H.lo]];
+  const add = (prof, C) => { if (prof) prof.forEach((km, i) => { if (km > 0) pts.push(mapDest(C.la, C.lo, (i + 0.5) * 360 / MAP_NS, km)); }); };
+  if ($('map-wrx').checked) add(mapProfRx, H);
+  if ($('map-wtx').checked) add(mapProfTx, H);
+  if (!mapData.mine && mapMineData && (mapProfMineRx || mapProfMineTx)) {
+    pts.push([mapMineData.home.la, mapMineData.home.lo]);
+    if ($('map-wrx').checked) add(mapProfMineRx, mapMineData.home);
+    if ($('map-wtx').checked) add(mapProfMineTx, mapMineData.home);
+  }
+  if ($('map-phg').checked && H.phg) { const r = mapPhgKm(H.phg); [0, 90, 180, 270].forEach(b => pts.push(mapDest(H.la, H.lo, b, r))); }
+  mapFitting = true;
+  if (pts.length > 1) mapObj.fitBounds(L.latLngBounds(pts), { padding: [30, 30], maxZoom: 12, animate: false });
+  else mapObj.setView([H.la, H.lo], 9, { animate: false });
+  mapFitting = false; mapUserMoved = false;
+}
+
+function mapSizeCanvas() {
+  const cv = $('map-waves'), s = mapObj.getSize(), k = window.devicePixelRatio || 1;
+  cv.width = s.x * k; cv.height = s.y * k; cv.style.width = s.x + 'px'; cv.style.height = s.y + 'px';
+  cv.getContext('2d').setTransform(k, 0, 0, k, 0, 0);
+}
+
+async function mapShow() {
+  mapInit();
+  mapLayout(false);
+  await mapLoad(!mapData);
+  if (!mapAnimOn) { mapAnimOn = true; requestAnimationFrame(mapFrame); }
+}
+
+async function mapLoad(fit) {
+  let d;
+  const req = ++mapReq;  // cliques rápidos: só vale a resposta do último clique
+  try { d = await jget(`/api/map?hours=${mapHours}` + (mapStation ? `&station=${encodeURIComponent(mapStation)}` : '')); } catch (e) { return; }
+  if (req !== mapReq) return;
+  mapStInfo(d);
+  if (!d.home) return;  // estação sem posição conhecida: mantém o mapa como estava
+  const prep = x => { const H = x.home; for (const s of x.stations) { s.km = mapDist(H.la, H.lo, s.la, s.lo); s.az = mapBrg(H.la, H.lo, s.la, s.lo); } return x; };
+  if (d.mine) mapMineData = prep(d);
+  else if ($('map-cmp').checked) {
+    // Comparando: busca também os seus dados no mesmo período.
+    try { const m = await jget(`/api/map?hours=${mapHours}`); if (req !== mapReq) return; if (m.home) mapMineData = prep(m); } catch (e) {}
+  }
+  mapData = d.mine ? d : prep(d);
+  mapRender(fit);
+}
+
+function mapClearSel() { if (mapSel) { mapObj.removeLayer(mapSel); mapSel = null; } if (mapSelPhg) { mapObj.removeLayer(mapSelPhg); mapSelPhg = null; } }
+
+function mapHover(s) {
+  return `<b>${s.c}</b> · ${s.km.toFixed(0)} km · ${t('map_cat_' + mapCat(s))}<br>${t('map_click_range')}`;
+}
+
+function mapPopup(s) {
+  const last = s.last ? fmtDate(s.last) : '—';
+  const ph = s.phg ? `PHG${s.phg} ≈ ${mapPhgKm(s.phg).toFixed(0)} km` : t('map_no_phg');
+  return `<b>${s.c}</b> — ${t('map_cat_' + mapCat(s))}<br>${s.km.toFixed(1)} km, ${t('map_az')} ${s.az.toFixed(0)}°<br>
+    ${t('map_heard_direct')}: ${s.d} · ${t('map_heard_relayed')}: ${s.r}<br>${t('map_heard_me')}: ${s.t}${s.n ? ` · ${t('map_on_net')}: ${s.n}` : ''}<br>
+    ${t('map_last')}: ${last}<br>${ph}${s.km > MAP_MAXKM ? `<br><b>⚠ ${t('map_too_far')}</b>` : ''}<br>
+    <a href="${aprsfiUrl(s.c)}" target="_blank" rel="noopener">${t('map_open_aprsfi')}</a> · <a class="map-see" onclick="$('map-st').value='${s.c}';mapGoStation('${s.c}')">${t('map_see_range')}</a>`;
+}
+
+function mapRender(fit) {
+  if (!mapObj || !mapData) return;
+  const H = mapData.home;
+  mapClearSel();
+  if (mapCluster) mapObj.removeLayer(mapCluster);
+  if (mapHomeMk) mapObj.removeLayer(mapHomeMk);
+  if (mapMineMk) { mapObj.removeLayer(mapMineMk); mapMineMk = null; }
+  const other = !mapData.mine;
+  // A estação que você está vendo: laranja se é a sua, azul se é outra.
+  mapHomeMk = L.marker([H.la, H.lo], { icon: L.divIcon({ className: 'map-home' + (other ? ' map-home-other' : ''), html: '★', iconSize: [22, 22] }), zIndexOffset: 10000 })
+    .bindTooltip(H.c, { permanent: true, direction: 'right', className: 'map-lbl', offset: [8, 0] }).addTo(mapObj);
+  // Vendo outra estação: a sua continua no mapa (estrela laranja); um clique nela volta para ela.
+  if (other && mapMine) {
+    mapMineMk = L.marker([mapMine.la, mapMine.lo], { icon: L.divIcon({ className: 'map-home', html: '★', iconSize: [22, 22] }), zIndexOffset: 9000 })
+      .bindTooltip(`${mapMine.c} — ${t('map_back_mine')}`, { permanent: false, direction: 'right', className: 'map-lbl', offset: [8, 0] })
+      .on('click', () => { $('map-st').value = ''; mapGoStation(''); }).addTo(mapObj);
+  }
+  mapCluster = L.markerClusterGroup({ maxClusterRadius: 40, showCoverageOnHover: false, spiderfyOnMaxZoom: true, disableClusteringAtZoom: 11 });  // de perto, todas soltas
+  mapLinks = [];
+  const rx = [], tx = [];
+  const showLbl = $('map-lbl').checked || mapObj.getZoom() >= 10;
+  for (const s of mapData.stations) {
+    const k = mapCat(s);
+    if (!k) continue;
+    if (k === 'r' && !$('map-rel').checked) continue;
+    if (k === 'n' && !$('map-net').checked) continue;
+    if ((s.d || s.t) && s.km <= MAP_MAXKM) mapLinks.push({ s, rx: !!s.d, tx: !!s.t });
+    if (s.d && s.km <= MAP_MAXKM) rx.push(s);
+    if (s.t && s.km <= MAP_MAXKM) tx.push(s);
+    const z = (k === 'n' || k === 'r') ? 9 : 13;
+    const m = L.marker([s.la, s.lo], { icon: L.divIcon({ className: '', html: `<div class="map-pin" style="width:${z}px;height:${z}px;background:${(mapData.mine ? MAP_COL : MAP_COL_OTHER)[k]}"></div>`, iconSize: [z, z] }) })
+      // 2.0.0: um clique já mostra o alcance desta estação (sem balão); passar o mouse mostra o resumo.
+      .bindTooltip(showLbl ? s.c : mapHover(s), { permanent: showLbl, direction: 'right', className: 'map-lbl', offset: [6, 0] });
+    if (showLbl) m.on('mouseover', () => m.setTooltipContent(mapHover(s))).on('mouseout', () => m.setTooltipContent(s.c));
+    m.on('click', () => { mapHidePath(); $('map-st').value = s.c; mapGoStation(s.c); });
+    m.on('mouseover', () => mapShowPath(s.c, showLbl ? null : m)).on('mouseout', mapHidePath);
+    mapCluster.addLayer(m);
+  }
+  // Estação sem dados de alcance no período: mostra as outras estações conhecidas
+  // (cinza, clicáveis) para o mapa não ficar vazio.
+  const showOthers = !mapData.mine && (!mapData.stations.length || $('map-net').checked);
+  for (const o of (showOthers ? (mapData.others || []) : [])) {
+    const oc = mapData.stations.length ? '#3b82f6' : '#94a3b8';  // azul = só da rede; cinza = sem dados de alcance
+    const m = L.marker([o.la, o.lo], { icon: L.divIcon({ className: '', html: `<div class="map-pin" style="width:9px;height:9px;background:${oc}"></div>`, iconSize: [9, 9] }) })
+      .bindTooltip(showLbl ? o.c : `<b>${o.c}</b><br>${t('map_click_range')}`, { permanent: showLbl, direction: 'right', className: 'map-lbl', offset: [6, 0] });
+    m.on('click', () => { $('map-st').value = o.c; mapGoStation(o.c); });
+    mapCluster.addLayer(m);
+  }
+  mapObj.addLayer(mapCluster);
+  // Percentil 95 (como o aprs.to): descarta os 5% mais longes antes de desenhar as ondas,
+  // para uma abertura rara (tropo) não esticar o alcance "normal". O resumo mostra o máximo real.
+  mapProfRx = mapProfile(mapP95(rx), H); mapProfTx = mapProfile(mapP95(tx), H);
+  mapProfMineRx = mapProfMineTx = null;
+  if (!mapData.mine && $('map-cmp').checked && mapMineData) {
+    const ok = s => s.km <= MAP_MAXKM;
+    mapProfMineRx = mapProfile(mapP95(mapMineData.stations.filter(s => s.d && ok(s))));
+    mapProfMineTx = mapProfile(mapP95(mapMineData.stations.filter(s => s.t && ok(s))));
+  }
+
+  mapDrawHeat(mapData.stations);
+  if (mapHomePhg) { mapObj.removeLayer(mapHomePhg); mapHomePhg = null; }
+  // PHG: desenhado no canvas, POR CIMA das ondas e linhas (ver mapDrawPhg), senão some embaixo delas.
+
+  if (fit) mapFit();
+
+  const far = l => l.length ? l.reduce((a, b) => a.km > b.km ? a : b) : null;
+  const fr = far(rx), ft = far(tx);
+  const nRx = mapData.stations.filter(s => s.d).length, nTx = mapData.stations.filter(s => s.t).length;
+  $('map-sum').innerHTML =
+    `<div class="map-stat"><span class="map-dot" style="background:${mapData.mine ? '#22c55e' : '#38bdf8'}"></span> ${t('map_rx_direct')}: <b>${nRx}</b> ${t('map_stations')}<br>${t('map_farthest')}: ${fr ? `<b>${fr.km.toFixed(0)} km</b> (${fr.c})` : '—'}</div>` +
+    `<div class="map-stat"><span class="map-dot" style="background:${mapData.mine ? '#f97316' : '#ec4899'}"></span> ${t('map_tx_direct')}: <b>${nTx}</b> ${t('map_stations')}<br>${t('map_farthest')}: ${ft ? `<b>${ft.km.toFixed(0)} km</b> (${ft.c})` : '—'}</div>` +
+    (H.phg ? `<div class="map-stat">PHG${H.phg} ${mapData.mine ? t('map_phg_yours') : H.c} ≈ <b>${mapPhgKm(H.phg).toFixed(0)} km</b></div>` : '') +
+    (mapData.no_position_tx && mapData.no_position_tx.length ? `<div class="map-note">${t('map_no_pos_tx')} ${mapData.no_position_tx.join(', ')}</div>` : '');
+}
+
+function mapShape(ctx, prof, f, H) {
+  const pts = prof.map((km, i) => mapObj.latLngToContainerPoint(mapDest(H.la, H.lo, (i + 0.5) * 360 / MAP_NS, Math.max(km * f, 0.01))));
+  const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+  ctx.beginPath();
+  const s0 = mid(pts[MAP_NS - 1], pts[0]); ctx.moveTo(s0.x, s0.y);
+  for (let i = 0; i < MAP_NS; i++) { const q = mid(pts[i], pts[(i + 1) % MAP_NS]); ctx.quadraticCurveTo(pts[i].x, pts[i].y, q.x, q.y); }
+  ctx.closePath();
+}
+
+function mapWave(ctx, prof, rgb, phase, H) {
+  mapShape(ctx, prof, 1, H); ctx.fillStyle = `rgba(${rgb},.10)`; ctx.fill(); ctx.strokeStyle = `rgba(${rgb},.75)`; ctx.lineWidth = 1.5; ctx.stroke();
+  if (!$('map-anim').checked) return;
+  for (let k = 0; k < 3; k++) { const f = (phase + k / 3) % 1; mapShape(ctx, prof, f, H); ctx.strokeStyle = `rgba(${rgb},${(1 - f) * 0.85})`; ctx.lineWidth = 2.5; ctx.stroke(); }
+}
+
+// Linhas de sinal: um ponto corre no SENTIDO do sinal.
+//   RX (esta estação ouviu a outra): o ponto vai da outra estação ATÉ esta.
+//   TX (a outra ouviu esta estação): o ponto vai DESTA estação até a outra.
+function mapDrawLinks(ctx, ts, other) {
+  const H = mapData.home, hp = mapObj.latLngToContainerPoint([H.la, H.lo]);
+  const cRx = other ? '56,189,248' : '34,197,94', cTx = other ? '236,72,153' : '249,115,22';
+  const showRx = $('map-wrx').checked, showTx = $('map-wtx').checked;
+  for (const L1 of mapLinks) {
+    const rx = L1.rx && showRx, tx = L1.tx && showTx;
+    if (!rx && !tx) continue;
+    const sp = mapObj.latLngToContainerPoint([L1.s.la, L1.s.lo]);
+    const len = Math.hypot(sp.x - hp.x, sp.y - hp.y);
+    if (len < 12) continue;
+    ctx.beginPath(); ctx.moveTo(hp.x, hp.y); ctx.lineTo(sp.x, sp.y);
+    ctx.strokeStyle = (rx && tx) ? 'rgba(168,85,247,.55)' : `rgba(${rx ? cRx : cTx},.55)`;
+    ctx.lineWidth = 1.5; ctx.setLineDash([]); ctx.stroke();
+    const f = ((ts / 1800) + (L1.s.az / 360)) % 1;  // fases diferentes para não andarem todos juntos
+    const dot = (a, b, rgb) => { const x = a.x + (b.x - a.x) * f, y = a.y + (b.y - a.y) * f;
+      ctx.beginPath(); ctx.arc(x, y, 4, 0, 2 * Math.PI); ctx.fillStyle = `rgb(${rgb})`; ctx.fill();
+      ctx.lineWidth = 1.5; ctx.strokeStyle = '#fff'; ctx.stroke(); };
+    if (rx) dot(sp, hp, cRx);  // chega nesta estação
+    if (tx) dot(hp, sp, cTx);  // sai desta estação
+  }
+}
+
+// Círculo do PHG (alcance teórico): contorno branco largo + tracejado roxo + nome.
+function mapDrawPhg(ctx, C) {
+  if (!C) return;
+  if (!C.phg) {
+    // Sem PHG na baliza: não há círculo; só um aviso pequeno ao lado da estrela.
+    const c = mapObj.latLngToContainerPoint([C.la, C.lo]);
+    const label = t('map_no_phg_tag');
+    ctx.font = '600 11px -apple-system, Segoe UI, Roboto, sans-serif';
+    const w = ctx.measureText(label).width + 10, x = c.x - w / 2, y = c.y + 14;
+    ctx.fillStyle = 'rgba(30,41,59,.85)'; ctx.fillRect(x, y, w, 17);
+    ctx.strokeStyle = '#a78bfa'; ctx.lineWidth = 1; ctx.setLineDash([3, 3]); ctx.strokeRect(x, y, w, 17); ctx.setLineDash([]);
+    ctx.fillStyle = '#e9d5ff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(label, c.x, y + 9);
+    ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
+    return;
+  }
+  const km = mapPhgKm(C.phg);
+  const c = mapObj.latLngToContainerPoint([C.la, C.lo]);
+  const e = mapObj.latLngToContainerPoint(mapDest(C.la, C.lo, 90, km));
+  const r = Math.max(Math.hypot(e.x - c.x, e.y - c.y), 6);
+  ctx.setLineDash([]);
+  ctx.beginPath(); ctx.arc(c.x, c.y, r, 0, 2 * Math.PI);
+  ctx.fillStyle = 'rgba(124,58,237,.10)'; ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = 6; ctx.stroke();
+  ctx.setLineDash([10, 7]); ctx.strokeStyle = '#7c3aed'; ctx.lineWidth = 3; ctx.stroke();
+  ctx.setLineDash([]);
+  if (r > 25) {  // nome do PHG em cima do círculo, quando cabe
+    const label = `PHG ${km.toFixed(0)} km`;
+    ctx.font = '600 11px -apple-system, Segoe UI, Roboto, sans-serif';
+    const w = ctx.measureText(label).width + 8, y = c.y - r - 9;
+    ctx.fillStyle = 'rgba(124,58,237,.9)'; ctx.fillRect(c.x - w / 2, y - 8, w, 16);
+    ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(label, c.x, y);
+    ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
+  }
+}
+
+function mapFrame(ts) {
+  // Só desenha com a aba Mapa aberta (não gasta CPU nas outras abas).
+  if ($('tab-map').classList.contains('active') && mapObj && mapData) {
+    const ctx = $('map-waves').getContext('2d'), s = mapObj.getSize();
+    ctx.clearRect(0, 0, s.x, s.y);
+    const ph = (ts / 3200) % 1;
+    const H = mapData.home, other = !mapData.mine;
+    // Suas ondas: verde (RX) / laranja (TX). Outra estação: azul (RX) / rosa (TX).
+    if (other && mapMineData) {
+      const M = mapMineData.home;
+      if ($('map-wrx').checked && mapProfMineRx) mapWave(ctx, mapProfMineRx, '34,197,94', ph, M);
+      if ($('map-wtx').checked && mapProfMineTx) mapWave(ctx, mapProfMineTx, '249,115,22', (ph + 0.5) % 1, M);
+    }
+    if ($('map-wrx').checked && mapProfRx) mapWave(ctx, mapProfRx, other ? '56,189,248' : '34,197,94', ph, H);
+    if ($('map-wtx').checked && mapProfTx) mapWave(ctx, mapProfTx, other ? '236,72,153' : '249,115,22', (ph + 0.5) % 1, H);
+    if ($('map-lines').checked) mapDrawLinks(ctx, ts, other);
+    if ($('map-phg').checked) {
+      if (other && mapMineData && $('map-cmp').checked) mapDrawPhg(ctx, mapMineData.home);
+      mapDrawPhg(ctx, H);
+    }
+  }
+  requestAnimationFrame(mapFrame);
+}
+
+
+// ---------------------------------------------------------------------
+// 2.0.0: toda tabela com título ordena ao clicar na coluna (de novo = inverte).
+// A ordem escolhida volta sozinha quando a tabela se atualiza. Tabelas com
+// campos de edição (BLN/objetos) ficam de fora para não embaralhar os slots.
+// Nas tabelas paginadas (LAST HEARD) ordena a página que está na tela.
+// ---------------------------------------------------------------------
+function sortKey(td) {
+  const txt = (td ? td.innerText : '').trim();
+  const num = txt.replace(/\s*(km|°|%)\s*$/i, '').replace(/,/g, '.');
+  if (num !== '' && !isNaN(num) && /^[-+]?\d/.test(num)) return { n: parseFloat(num) };
+  return { s: txt.toLowerCase() };
+}
+// 2.0.0: listas longas em páginas (1, 2, 3...) - todas do mesmo tamanho, nada de
+// uma tabela enorme do lado de uma pequena. A paginação vem depois da ordenação,
+// então ordenar vale para a lista inteira, não só para a página.
+const PAGE_SIZE = { 'dx-outbound': 10, 'dx-inbound': 10, 'most-outbound': 10, 'most-inbound': 10 };
+function paginate(table) {
+  const tb = table.tBodies[0];
+  if (!tb || tb.id === 'last-heard-body') return;  // LAST HEARD já pagina pelo servidor
+  const size = PAGE_SIZE[tb.id] || 25;
+  const rows = Array.from(tb.rows).filter(r => !r.querySelector('td.empty'));
+  const pages = Math.max(1, Math.ceil(rows.length / size));
+  let page = Math.min(+table.dataset.page || 1, pages);
+  table.dataset.page = page;
+  rows.forEach((r, i) => { r.style.display = (i >= (page - 1) * size && i < page * size) ? '' : 'none'; });
+  let pager = table._pager;
+  if (!pager) { pager = table._pager = document.createElement('div'); pager.className = 'pager auto'; table.after(pager); }
+  if (pages <= 1) { pager.innerHTML = ''; return; }
+  const btn = (p, label, dis) => `<button type="button" data-p="${p}" ${dis ? 'disabled' : ''} class="${p === page && !label ? 'active' : ''}">${label || p}</button>`;
+  let html = btn(page - 1, '‹', page === 1);
+  const show = new Set([1, pages]);  // muitas páginas: 1 … 4 5 [6] 7 8 … último
+  for (let p = page - 2; p <= page + 2; p++) if (p >= 1 && p <= pages) show.add(p);
+  let last = 0;
+  [...show].sort((x, y) => x - y).forEach(p => { if (p - last > 1) html += '<span class="pinfo">…</span>'; html += btn(p); last = p; });
+  html += btn(page + 1, '›', page === pages);
+  html += `<span class="pinfo">${(page - 1) * size + 1}–${Math.min(page * size, rows.length)} / ${rows.length}</span>`;
+  pager.innerHTML = html;
+  pager.querySelectorAll('button[data-p]').forEach(b => b.onclick = () => { table.dataset.page = b.dataset.p; paginate(table); });
+}
+
+function pagerHtml(page, pages, fn) {
+  const b = (p, label, dis, act) => `<button type="button" ${dis ? 'disabled' : ''} class="${act ? 'active' : ''}" onclick="${fn}(${p})">${label}</button>`;
+  let h = b(page - 1, '‹', page === 1);
+  const show = new Set([1, pages]);
+  for (let p = page - 2; p <= page + 2; p++) if (p >= 1 && p <= pages) show.add(p);
+  let last = 0;
+  [...show].sort((x, y) => x - y).forEach(p => { if (p - last > 1) h += '<span class="pinfo">…</span>'; h += b(p, p, false, p === page); last = p; });
+  return h + b(page + 1, '›', page === pages);
+}
+
+function sortTable(table) {
+  const col = +table.dataset.sortCol, dir = table.dataset.sortDir === 'desc' ? -1 : 1;
+  const tb = table.tBodies[0];
+  if (!tb || isNaN(col)) { paginate(table); return; }
+  const rows = Array.from(tb.rows).filter(r => r.cells.length > col);
+  if (rows.length < 2) { paginate(table); return; }
+  rows.sort((a, b) => {
+    const x = sortKey(a.cells[col]), y = sortKey(b.cells[col]);
+    if (x.n !== undefined && y.n !== undefined) return (x.n - y.n) * dir;
+    if (x.n !== undefined) return -1 * dir;  // números antes de texto vazio/traço
+    if (y.n !== undefined) return 1 * dir;
+    return x.s.localeCompare(y.s, undefined, { numeric: true }) * dir;
+  });
+  rows.forEach(r => tb.appendChild(r));
+  if (table._obs) table._obs.takeRecords();  // descarta as mudanças que a própria ordenação gerou (senão vira laço)
+  paginate(table);
+}
+function initSortable(table) {
+  if (table._sortInit || !table.tHead || !table.tBodies[0]) return;
+  table._sortInit = true;
+  table.classList.add('sortable');
+  Array.from(table.tHead.rows[0].cells).forEach((th, i) => th.addEventListener('click', () => {
+    if (table.tBodies[0].querySelector('input, select, textarea')) return;  // tabela de edição
+    const cur = table.dataset.sortCol !== undefined ? [+table.dataset.sortCol, table.dataset.sortDir] : [+table.dataset.defCol, table.dataset.defDir];
+    const same = cur[0] === i;
+    table.dataset.sortCol = i;
+    table.dataset.sortDir = same && cur[1] === 'asc' ? 'desc' : 'asc';
+    table.dataset.page = 1;
+    Array.from(table.tHead.rows[0].cells).forEach(c => c.classList.remove('sort-asc', 'sort-desc'));
+    th.classList.add(table.dataset.sortDir === 'asc' ? 'sort-asc' : 'sort-desc');
+    sortTable(table);
+  }));
+  table._obs = new MutationObserver(() => {
+    // Pesquisa/histórico novos voltam para a página 1; as que se atualizam sozinhas ficam na página em que você está.
+    if (['search-results', 'history-results'].includes(table.tBodies[0].id)) table.dataset.page = 1;
+    if (table.dataset.sortCol !== undefined) sortTable(table); else paginate(table);
+  });
+  table._obs.observe(table.tBodies[0], { childList: true });
+}
+// 2.0.0: sub-telas da aba Mensagens.
+document.querySelectorAll('#msg-subnav button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('#msg-subnav button').forEach(x => x.classList.toggle('active', x === b));
+  document.querySelectorAll('#tab-messages .subpane').forEach(p => p.classList.toggle('active', p.id === 'msg-pane-' + b.dataset.pane));
+});
+// BLN/objetos: tabelas de edição, sem ordenar.
+const NO_SORT = ['bln-table-body', 'news-table-body', 'obj-table-body'];
+document.querySelectorAll('table').forEach(tb => { const body = tb.tBodies[0]; if (body && !NO_SORT.includes(body.id)) initSortable(tb); });
+// A seta já aparece na coluna pela qual os dados vêm ordenados do servidor
+// (o mesmo ORDER BY do db.py), para ficar claro como a tabela está organizada.
+const SORT_DEFAULT = {
+  'last-heard-body': [0, 'desc'], 'search-results': [0, 'desc'], 'history-results': [0, 'asc'],
+  'messages-list': [0, 'desc'], 'dx-outbound': [2, 'desc'], 'dx-inbound': [2, 'desc'],
+  'most-outbound': [2, 'desc'], 'most-inbound': [2, 'desc'],
+};
+for (const [id, [col, dir]] of Object.entries(SORT_DEFAULT)) {
+  const body = document.getElementById(id), table = body && body.closest('table');
+  if (!table || !table.tHead) continue;
+  // Só a seta: não reordena (os dados já vêm nessa ordem). O 1º clique na mesma coluna inverte.
+  table.dataset.defCol = col; table.dataset.defDir = dir;
+  const th = table.tHead.rows[0].cells[col];
+  if (th) th.classList.add(dir === 'asc' ? 'sort-asc' : 'sort-desc');
+}
+document.querySelectorAll('table.sortable th').forEach(th => th.title = t('sort_hint'));
 setInterval(loadOverview, 60000);
+setInterval(() => { if ($('tab-map').classList.contains('active') && !mapPopupOpen) mapLoad(false); }, 60000);
 setInterval(loadRankings, 60000);
 setInterval(() => { if ($('tab-messages').classList.contains('active')) loadMessages(); }, 15000);
 setInterval(() => { if ($('tab-esp32log').classList.contains('active')) loadEsp32Log(); }, 3000);

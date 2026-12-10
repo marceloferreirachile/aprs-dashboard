@@ -1,7 +1,11 @@
-# APRS Digipeater Dashboard
+# APRS Plus
 
-A local dashboard for monitoring an APRS digipeater/iGate: full history in a
-local database, charts, most-heard station rankings, DX rankings (inbound
+*(formerly "APRS Digipeater Dashboard")*
+
+A local dashboard for monitoring an APRS digipeater/iGate: a **coverage map**
+with your real RX and TX range (who you heard directly, and who heard you
+directly) drawn as signal waves next to your theoretical PHG circle, full
+history in a local database, charts, most-heard station rankings, DX rankings (inbound
 and outbound), direct-vs-relayed classification with the AX.25 path for
 every packet, ready-made links to QRZ.com and aprs.fi, search, history by
 date, and sending/receiving APRS messages with ACK confirmation.
@@ -74,14 +78,18 @@ needs to run on the same WiFi network as the digi.
 are saved in a fixed per-user folder — not inside the app itself — so
 downloading a new version never wipes your history:
 
-- **macOS:** `~/Library/Application Support/APRSDashboard/`
-- **Windows:** `%APPDATA%\APRSDashboard\`
-- **Linux:** `~/.local/share/APRSDashboard/`
+- **macOS:** `~/Library/Application Support/APRSPlus/`
+- **Windows:** `%APPDATA%\APRSPlus\`
+- **Linux:** `~/.local/share/APRSPlus/`
+
+Upgrading from APRS Digipeater Dashboard (1.x): the first time APRS Plus
+opens, it **copies** your settings and history from the old `APRSDashboard`
+folder. The old folder is left untouched as a backup.
 
 ## Project structure
 
 ```
-aprs_dashboard/
+aprs-dashboard/
   app.py                        # FastAPI: API routes + serves the dashboard
   aprs_client.py                 # KISS/AX.25 (local RX+TX) + APRS-IS (outbound)
   db.py                           # SQLite: schema and queries
@@ -93,6 +101,8 @@ aprs_dashboard/
   requirements.txt
   LICENSE                         # GPLv3
   templates/dashboard.html
+  static/                         # logo, icons, Leaflet (map) — bundled, no CDN
+  icons/                          # app icons (.icns/.ico) used by the build
 ```
 
 ## Signing & notarizing macOS releases (maintainer setup, one-time)

@@ -1,4 +1,4 @@
-"""Camada de banco de dados (SQLite) do APRS Dashboard."""
+"""Camada de banco de dados (SQLite) do APRS Plus."""
 import sqlite3
 import threading
 from contextlib import contextmanager
@@ -322,3 +322,247 @@ def available_dates():
     with cursor() as cur:
         cur.execute("SELECT DISTINCT substr(ts,1,10) day FROM sightings ORDER BY day DESC")
         return [r["day"] for r in cur.fetchall()]
+
+
+# ---------------------------------------------------------------------------
+# 2.0.0: aba Mapa (alcance RX/TX real + PHG)
+# ---------------------------------------------------------------------------
+_ALIASES = ("WIDE", "TRACE", "RELAY")
+
+
+def first_heard_by(path: str):
+    """Quem ouviu o NOSSO pacote direto pelo RF, a partir do caminho de um
+    pacote do próprio digi visto no APRS-IS (via 'rede (confirma alcance)').
+
+    - Nenhum salto usado antes do qA*  -> o próprio iGate ouviu direto.
+    - Algum salto usado (*)            -> o PRIMEIRO indicativo de verdade no
+      caminho (não WIDE/TRACE/RELAY) foi o digi que ouviu direto; o iGate
+      só recebeu depois, por ele.
+    - Só alias usado, sem indicativo   -> não dá pra saber quem foi: None.
+    É a mesma regra do aprs.fi. Retorna o indicativo ou None."""
+    hops, gate = [], None
+    parts = [p for p in (path or "").split(",") if p]
+    if any(p.rstrip("*").upper() in ("TCPIP", "TCPXX", "NOGATE", "RFONLY") for p in parts):
+        return None  # veio pela internet, não pelo RF
+    for i, h in enumerate(parts):
+        if h.upper().startswith("Q"):
+            gate = parts[i + 1].rstrip("*") if i + 1 < len(parts) else None
+            break
+        hops.append(h)
+    used = [i for i, h in enumerate(hops) if h.endswith("*")]
+    if not used:
+        return gate
+    for h in hops[: used[-1] + 1]:
+        base = h.rstrip("*")
+        if not base.upper().startswith(_ALIASES):
+            return base
+    return None
+
+
+def _phg_of(raw: str):
+    import re
+    m = re.search(r"PHG(\d{4})", raw or "")
+    return m.group(1) if m else None
+
+
+def map_data(digi_call: str, hours: int = 0):
+    """Estações com posição conhecida e o que aconteceu com cada uma no
+    período (hours=0 -> tudo): d = ouvi direto, r = ouvi por digi,
+    t = me ouviu direto (ver first_heard_by), n = só vista na rede."""
+    since = None
+    if hours:
+        from datetime import timedelta
+        since = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat(timespec="seconds")
+    where = " AND ts >= ?" if since else ""
+    args = (since,) if since else ()
+    kind = {"direto": "d", "repetido": "r", "rede (regional)": "n"}
+    st = {}
+
+    def S(call):
+        return st.setdefault(call, {"c": call, "d": 0, "r": 0, "t": 0, "n": 0, "last": None, "phg": None})
+
+    with cursor() as cur:
+        cur.execute(
+            "SELECT station, via, COUNT(*) c, MAX(ts) last FROM sightings "
+            "WHERE via IN ('direto','repetido','rede (regional)')" + where + " GROUP BY station, via",
+            args,
+        )
+        for r in cur.fetchall():
+            s = S(r["station"])
+            s[kind[r["via"]]] += r["c"]
+            if not s["last"] or r["last"] > s["last"]:
+                s["last"] = r["last"]
+        cur.execute(
+            "SELECT path, ts FROM sightings WHERE via = 'rede (confirma alcance)'" + where, args
+        )
+        for r in cur.fetchall():
+            who = first_heard_by(r["path"])
+            if not who or who.upper() == digi_call.upper():
+                continue
+            s = S(who.upper())
+            s["t"] += 1
+            if not s["last"] or r["ts"] > s["last"]:
+                s["last"] = r["ts"]
+
+        cur.execute("SELECT station, lat, lon FROM positions")
+        pos = {r["station"]: (r["lat"], r["lon"]) for r in cur.fetchall()}
+
+        # PHG: último pacote de cada estação (e do próprio digi) que trouxe PHG.
+        cur.execute(
+            "SELECT raw FROM sightings WHERE id IN ("
+            " SELECT MAX(id) FROM sightings WHERE raw LIKE '%PHG%' GROUP BY substr(raw, 1, instr(raw, '>') - 1))"
+        )
+        phg = {}
+        for r in cur.fetchall():
+            raw = r["raw"] or ""
+            src = raw.split(">", 1)[0].upper()
+            p = _phg_of(raw)
+            if src and p:
+                phg[src] = p
+
+    out = []
+    for call, s in st.items():
+        if call.upper() == digi_call.upper() or call not in pos:
+            continue
+        s["la"], s["lo"] = pos[call]
+        s["phg"] = phg.get(call.upper())
+        out.append(s)
+    return {"stations": out, "home_phg": phg.get(digi_call.upper()),
+            "no_position_tx": sorted(c for c, s in st.items() if s["t"] and c not in pos)}
+
+
+def _split_raw(raw: str):
+    """'SRC>DEST,PATH...:payload' -> (SRC, 'PATH,...') em maiúsculas, ou (None, None)."""
+    if not raw or ">" not in raw or ":" not in raw:
+        return None, None
+    head = raw.split(":", 1)[0]
+    src, rest = head.split(">", 1)
+    return src.strip().upper(), ",".join(p.strip().upper() for p in rest.split(",")[1:])
+
+
+def map_data_other(station: str, hours: int = 0):
+    """2.0.0: alcance de OUTRA estação (não a do app), tirado só do caminho dos
+    pacotes já guardados (RF da sua placa + rede no raio do filtro):
+      d = esta estação ouviu a outra direto (foi a primeira a repetir/gatear)
+      t = a outra ouviu esta estação direto (primeira a repetir/gatear o pacote dela)
+    O APRS-IS só repassa a primeira cópia de cada pacote, então o alcance sai
+    igual ou MENOR que o real, nunca maior."""
+    X = station.upper()
+    since = None
+    if hours:
+        from datetime import timedelta
+        since = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat(timespec="seconds")
+    st, phg = {}, {}
+
+    def S(call):
+        return st.setdefault(call, {"c": call, "d": 0, "r": 0, "t": 0, "n": 0, "last": None, "phg": None})
+
+    with cursor() as cur:
+        q = "SELECT ts, raw FROM sightings WHERE raw LIKE ?"
+        args = ["%" + X + "%"]  # só pacotes que citam a estação (origem ou caminho)
+        if since:
+            q += " AND ts >= ?"
+            args.append(since)
+        cur.execute(q, args)
+        rows = cur.fetchall()
+        cur.execute("SELECT station, lat, lon FROM positions")
+        pos = {r["station"]: (r["lat"], r["lon"]) for r in cur.fetchall()}
+        cur.execute(
+            "SELECT raw FROM sightings WHERE id IN ("
+            " SELECT MAX(id) FROM sightings WHERE raw LIKE '%PHG%' GROUP BY substr(raw, 1, instr(raw, '>') - 1))"
+        )
+        for r in cur.fetchall():
+            src, _ = _split_raw(r["raw"])
+            p = _phg_of(r["raw"])
+            if src and p:
+                phg[src] = p
+
+    seen = set()
+    for r in rows:
+        src, path = _split_raw(r["raw"])
+        if not src:
+            continue
+        who = first_heard_by(path)
+        if not who:
+            continue
+        who = who.upper()
+        key = (r["raw"], who)
+        if key in seen:  # o mesmo pacote gravado duas vezes (RF + rede) conta uma vez só
+            continue
+        seen.add(key)
+        if who == X and src != X:
+            s = S(src); s["d"] += 1
+        elif src == X and who != X:
+            s = S(who); s["t"] += 1
+        else:
+            continue
+        if not s["last"] or r["ts"] > s["last"]:
+            s["last"] = r["ts"]
+
+    out = []
+    for call, s in st.items():
+        if call not in pos:
+            continue
+        s["la"], s["lo"] = pos[call]
+        s["phg"] = phg.get(call)
+        out.append(s)
+    home = None
+    if X in pos:
+        home = {"c": X, "la": pos[X][0], "lo": pos[X][1], "phg": phg.get(X)}
+    # Outras estações conhecidas (só posição): aparecem quando esta estação não
+    # tem dados de alcance (mapa não fica vazio) ou com "Estações só da rede".
+    # Também servem para a opção "Estações só da rede" nesta tela.
+    shown = {s["c"] for s in out}
+    others = [{"c": c, "la": la, "lo": lo} for c, (la, lo) in pos.items() if c != X and c not in shown]
+    return {"stations": out, "home": home, "others": others,
+            "no_position_tx": sorted(c for c, s in st.items() if s["t"] and c not in pos)}
+
+
+def known_stations():
+    """Indicativos com posição conhecida (para o campo de busca do Mapa)."""
+    with cursor() as cur:
+        cur.execute("SELECT station FROM positions ORDER BY station")
+        return [r["station"] for r in cur.fetchall()]
+
+
+def station_path(station: str, digi_call: str):
+    """2.0.0: caminho do último pacote DA estação, salto por salto, como o
+    aprs.fi/aprs.to mostram ao passar o mouse: origem -> digis que repetiram
+    (os que usaram o salto) -> quem recebeu (iGate do qA*, ou a sua placa
+    quando veio pelo RF local). Devolve a lista com posição (quando conhecida)."""
+    X = station.upper()
+    with cursor() as cur:
+        cur.execute(
+            "SELECT ts, raw FROM sightings WHERE raw LIKE ? ORDER BY id DESC LIMIT 1", (X + ">%",)
+        )
+        row = cur.fetchone()
+        if not row:
+            return None
+        cur.execute("SELECT station, lat, lon FROM positions")
+        pos = {r["station"]: (r["lat"], r["lon"]) for r in cur.fetchall()}
+    src, path = _split_raw(row["raw"])
+    parts = [p for p in (path or "").split(",") if p]
+    hops, receiver, internet = [], None, False
+    for i, h in enumerate(parts):
+        b = h.rstrip("*")
+        if b in ("TCPIP", "TCPXX", "NOGATE", "RFONLY"):
+            internet = True
+        if b.startswith("Q"):
+            receiver = parts[i + 1].rstrip("*") if i + 1 < len(parts) else None
+            break
+        hops.append(h)
+    used = [i for i, h in enumerate(hops) if h.endswith("*")]
+    digis = []
+    if used:
+        for h in hops[: used[-1] + 1]:
+            b = h.rstrip("*")
+            if not b.startswith(_ALIASES):
+                digis.append(b)
+    if receiver is None and not internet:
+        receiver = digi_call.upper()  # veio pelo RF da sua placa (KISS local)
+    chain = [src] + digis + ([receiver] if receiver and receiver != (digis[-1] if digis else src) else [])
+    out = []
+    for c in chain:
+        p = pos.get(c)
+        out.append({"c": c, "la": p[0] if p else None, "lo": p[1] if p else None})
+    return {"ts": row["ts"], "path": path, "hops": out, "internet": internet}

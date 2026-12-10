@@ -3,7 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>APRS Digipeater Dashboard — Download</title>
+<title>APRS Plus — Download</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
 <style>
   :root {
     --bg: #0f1420; --panel: #161d2e; --panel2: #1d2740; --border: #2a3550;
@@ -47,25 +48,26 @@
 </head>
 <body>
 
-<h1>APRS Digipeater Dashboard</h1>
-<p class="subtitle">Full history, charts, DX rankings, and messaging for your APRS digipeater. Pick your operating system and download — no Python or anything else to install.</p>
+<img src="logo.svg" alt="" width="96" height="96" style="display:block;margin:0 auto 10px">
+<h1>APRS <span style="color:#FF6500">Plus</span></h1>
+<p class="subtitle">Coverage map with your real RX/TX range, full history, charts, DX rankings, and messaging for your APRS digipeater. Pick your operating system and download — no Python or anything else to install.</p>
 
 <div class="cards" id="os-cards">
-  <a class="os-card" id="card-windows" href="https://github.com/marceloferreirachile/aprs-dashboard/releases/latest/download/aprs_dashboard-windows.exe">
+  <a class="os-card" id="card-windows" href="https://github.com/marceloferreirachile/aprs-dashboard/releases/latest/download/aprsplus-windows.exe">
     <div class="icon">
       <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path fill="#4fa3ff" d="M0 3.5L9.75 2.2v9.3H0V3.5zm10.75-1.4L24 0v11.5H10.75V2.1zM0 12.5h9.75V21.8L0 20.5V12.5zm10.75 0H24V24l-13.15-1.85-.1-9.65z"/></svg>
     </div>
     <div class="os-name">Windows</div>
     <div class="os-hint">.exe — double-click to open</div>
   </a>
-  <a class="os-card" id="card-macos" href="https://github.com/marceloferreirachile/aprs-dashboard/releases/latest/download/aprs_dashboard-macos.zip">
+  <a class="os-card" id="card-macos" href="https://github.com/marceloferreirachile/aprs-dashboard/releases/latest/download/aprsplus-macos.zip">
     <div class="icon">
       <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path fill="#e8ecf4" d="M16.365 1.43c0 1.14-.493 2.27-1.177 3.08-.744.9-1.99 1.57-3.014 1.57-.12 0-.23-.02-.3-.03-.015-.06-.045-.226-.045-.394 0-1.14.572-2.27 1.206-2.98.804-.94 2.14-1.64 3.24-1.68.015.13.03.28.09.43zm4.565 15.65c-.03.1-.5 1.71-1.65 3.38-1 1.44-2.04 2.88-3.67 2.91-1.6.03-2.12-.95-3.95-.95-1.83 0-2.4.92-3.92.98-1.58.06-2.79-1.56-3.79-3-2.06-2.94-3.64-8.31-1.52-11.93 1.05-1.8 2.93-2.94 4.97-2.97 1.55-.03 3.01 1.04 3.95 1.04.94 0 2.71-1.29 4.57-1.1.78.03 2.97.31 4.38 2.38-.11.07-2.61 1.53-2.58 4.55.03 3.6 3.16 4.8 3.2 4.81z"/></svg>
     </div>
     <div class="os-name">macOS</div>
     <div class="os-hint">.zip — Intel and Apple Silicon</div>
   </a>
-  <a class="os-card" id="card-linux" href="https://github.com/marceloferreirachile/aprs-dashboard/releases/latest/download/aprs_dashboard-linux.zip">
+  <a class="os-card" id="card-linux" href="https://github.com/marceloferreirachile/aprs-dashboard/releases/latest/download/aprsplus-linux.zip">
     <div class="icon">
       <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
         <circle cx="12" cy="4.5" r="2.5" fill="#e8ecf4"/>
@@ -83,7 +85,7 @@
   <h2>How to use after downloading</h2>
   <ol>
     <li>Download the file for your system above. <strong>macOS</strong> and <strong>Linux</strong> come as a .zip — unzip it first (most browsers do this automatically; otherwise double-click the .zip).</li>
-    <li><strong>Windows:</strong> the app isn't code-signed yet, so a SmartScreen warning will appear — click "More info" → "Run anyway" (this is expected, not a sign of a problem). <strong>macOS:</strong> the app is signed with an Apple Developer ID certificate and notarized, so it should just open normally the first time — you may see a one-time "downloaded from the internet" prompt, just click Open. If Gatekeeper still blocks it for any reason, right-click the unzipped file → Open, or go to <strong>System Settings → Privacy &amp; Security</strong> and click <strong>"Open Anyway"</strong>. <strong>Linux:</strong> open a terminal in the unzipped folder and run <code>chmod +x aprs_dashboard-linux</code> then <code>./aprs_dashboard-linux</code>.</li>
+    <li><strong>Windows:</strong> the app isn't code-signed yet, so a SmartScreen warning will appear — click "More info" → "Run anyway" (this is expected, not a sign of a problem). <strong>macOS:</strong> the app is signed with an Apple Developer ID certificate and notarized, so it should just open normally the first time — you may see a one-time "downloaded from the internet" prompt, just click Open. If Gatekeeper still blocks it for any reason, right-click the unzipped file → Open, or go to <strong>System Settings → Privacy &amp; Security</strong> and click <strong>"Open Anyway"</strong>. <strong>Linux:</strong> open a terminal in the unzipped folder and run <code>chmod +x aprsplus</code> then <code>./aprsplus</code>.</li>
     <li>Your browser opens automatically, normally at <code>http://localhost:8080</code> (if that port is already used by something else, it picks the next free one automatically). <strong>Windows and macOS:</strong> no terminal window — the app keeps running quietly in the system tray / menu bar (look for its icon there); right-click it to reopen the dashboard or quit. <strong>Linux:</strong> it runs in the terminal window you opened — leave it open, and close it (or Ctrl+C) to stop the server.</li>
     <li>In the dashboard's <strong>Settings</strong> tab, fill in the IP address and ports of YOUR digipeater on your local network.</li>
   </ol>

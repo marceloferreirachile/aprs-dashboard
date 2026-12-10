@@ -1,4 +1,4 @@
-# Configuração do APRS Dashboard
+# Configuração do APRS Plus
 #
 # Não precisa editar este arquivo na mão: na primeira vez que você roda o
 # app, ele copia isto pra config.yaml sozinho, e você preenche tudo (IP,
@@ -31,6 +31,9 @@ messaging:
   tx:
     host: ""
     port: null
+  # Caminho das mensagens, BLN e objetos (como o "Path" da aba MSG da placa).
+  # Vazio = sem caminho (só direto). Ex.: "WIDE1-1,WIDE2-1", "WIDE1-1", "RFONLY".
+  path: "WIDE1-1,WIDE2-1"
 
 # --- OUTBOUND (quem ouviu o digi) -------------------------------------------
 # Isso PRECISA vir da rede pública APRS-IS: só os iGates de outras estações
@@ -60,15 +63,15 @@ database:
 # (Object1-4, Object Report de posição independente do digi).
 msg_tab:
   bln:
-    - {enabled: false, text: "", interval: 1800, limit: 0, active_for: 0, sent: 0}
-    - {enabled: false, text: "", interval: 1800, limit: 0, active_for: 0, sent: 0}
-    - {enabled: false, text: "", interval: 1800, limit: 0, active_for: 0, sent: 0}
-    - {enabled: false, text: "", interval: 1800, limit: 0, active_for: 0, sent: 0}
-    - {enabled: false, text: "", interval: 1800, limit: 0, active_for: 0, sent: 0}
-    - {enabled: false, text: "", interval: 1800, limit: 0, active_for: 0, sent: 0}
-    - {enabled: false, text: "", interval: 1800, limit: 0, active_for: 0, sent: 0}
-    - {enabled: false, text: "", interval: 1800, limit: 0, active_for: 0, sent: 0}
-    - {enabled: false, text: "", interval: 1800, limit: 0, active_for: 0, sent: 0}
+    - {enabled: false, text: "", interval: 1800, limit: 0, active_for: 72, started_at: 0, sent: 0}
+    - {enabled: false, text: "", interval: 1800, limit: 0, active_for: 72, started_at: 0, sent: 0}
+    - {enabled: false, text: "", interval: 1800, limit: 0, active_for: 72, started_at: 0, sent: 0}
+    - {enabled: false, text: "", interval: 1800, limit: 0, active_for: 72, started_at: 0, sent: 0}
+    - {enabled: false, text: "", interval: 1800, limit: 0, active_for: 72, started_at: 0, sent: 0}
+    - {enabled: false, text: "", interval: 1800, limit: 0, active_for: 72, started_at: 0, sent: 0}
+    - {enabled: false, text: "", interval: 1800, limit: 0, active_for: 72, started_at: 0, sent: 0}
+    - {enabled: false, text: "", interval: 1800, limit: 0, active_for: 72, started_at: 0, sent: 0}
+    - {enabled: false, text: "", interval: 1800, limit: 0, active_for: 72, started_at: 0, sent: 0}
   objects:
     - {enabled: false, name: "", lat: 0.0, lon: 0.0, table: "/", symbol: "r", text: "", mode: 0, interval: 900, limit: 0, active_for: 0, permanent: false, sent: 0}
     - {enabled: false, name: "", lat: 0.0, lon: 0.0, table: "/", symbol: "r", text: "", mode: 0, interval: 900, limit: 0, active_for: 0, permanent: false, sent: 0}

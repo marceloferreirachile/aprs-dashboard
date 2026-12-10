@@ -3,11 +3,11 @@
 # this file ON the target platform; PyInstaller doesn't cross-compile).
 #
 #   pip install pyinstaller
-#   pyinstaller aprs_dashboard.spec
+#   pyinstaller aprs_dashboard.spec   (the file name stays; the app is now APRS Plus)
 #
 # Windows/macOS: runs hidden in the background with a system tray / menu bar
 # icon (see launcher.py) — no console window. On macOS the result is a proper
-# aprs_dashboard.app bundle. Linux still runs in a terminal window, since
+# APRSPlus.app bundle. Linux still runs in a terminal window, since
 # tray icon support varies too much across desktop environments.
 
 import sys
@@ -41,6 +41,7 @@ a = Analysis(
     binaries=[],
     datas=[
         ('templates', 'templates'),
+        ('static', 'static'),
         ('config.yaml.example', '.'),
     ],
     hiddenimports=hiddenimports,
@@ -61,7 +62,7 @@ exe = EXE(
     a.zipfiles,
     a.datas,
     [],
-    name='aprs_dashboard',
+    name='aprsplus',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -74,7 +75,7 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon=None,
+    icon='icons/aprsplus.ico' if is_win else None,
 )
 
 if is_mac:
@@ -83,10 +84,13 @@ if is_mac:
     # shows up as the menu bar icon from launcher.py.
     app = BUNDLE(
         exe,
-        name='aprs_dashboard.app',
-        icon=None,
-        bundle_identifier='com.lu6jmf.aprsdashboard',
+        name='APRSPlus.app',
+        icon='icons/aprsplus.icns',
+        bundle_identifier='com.lu6jmf.aprsplus',
         info_plist={
+            'CFBundleDisplayName': 'APRS Plus',
+            'CFBundleName': 'APRS Plus',
+            'CFBundleShortVersionString': '2.0.0',
             'LSUIElement': True,
             'NSHighResolutionCapable': True,
         },
