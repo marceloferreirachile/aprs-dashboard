@@ -19,7 +19,7 @@ log = logging.getLogger("app")
 # Bump isso a cada release (tem que bater com a tag "vX.Y.Z" no GitHub) — é o
 # que a aba "Sobre" usa pra comparar com a última Release e avisar de
 # atualização disponível.
-APP_VERSION = "2.0.0"
+APP_VERSION = "2.0.1"
 APP_NAME = "APRS Plus"  # 2.0.0: /api/version devolve isto - é como um segundo APRS Plus reconhece o primeiro
 GITHUB_REPO = "marceloferreirachile/aprs-dashboard"
 
@@ -224,6 +224,23 @@ def api_map(hours: int = Query(720, ge=0, le=24 * 3650), station: str | None = Q
     return d
 
 
+def _region_km(v, default=400):
+    """2.0.1: raio da região do Mapa (0 = desligado, máximo 1000 km)."""
+    try:
+        return max(0, min(1000, int(v)))
+    except (TypeError, ValueError):
+        return default
+
+
+@app.get("/api/feeds")
+def api_feeds():
+    """2.0.1: estado das conexões, para os avisos "conecte por TCP KISS"."""
+    lf = config.get("local_feed", {}) or {}
+    feeds = getattr(app.state, "feeds", None)
+    return {"kiss_enabled": bool(lf.get("enabled")),
+            "kiss_connected": bool(feeds and feeds.kiss_connected)}
+
+
 @app.get("/api/version")
 def api_version():
     return {"app": APP_NAME, "version": APP_VERSION, "github_repo": GITHUB_REPO}
@@ -245,6 +262,7 @@ def _settings_view(cfg):
         "aprs_is_enabled": bool(ai.get("enabled", True)),
         "aprs_is_filter": ai.get("filter", "") or "",
         "aprs_is_radius_km": ai.get("radius_km", 20),
+        "aprs_is_region_km": ai.get("region_km", 400),
         "messaging_my_callsign": msg.get("my_callsign", "") or "",
         "messaging_my_ssid": msg.get("my_ssid", 0),
         "messaging_tx_host": tx.get("host", "") or "",
@@ -339,6 +357,7 @@ def api_save_settings(payload: dict = Body(...)):
         "enabled": bool(payload.get("aprs_is_enabled", True)),
         "filter": aprs_filter,
         "radius_km": radius_km,
+        "region_km": _region_km(payload.get("aprs_is_region_km"), config.get("aprs_is", {}).get("region_km", 400)),
     }
     tx_host = s("messaging_tx_host")
     tx_port = port_or_none(payload.get("messaging_tx_port"))

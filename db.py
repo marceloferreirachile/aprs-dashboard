@@ -79,6 +79,36 @@ def init_db():
             )
             """
         )
+        # 2.0.1: tráfego da REGIÃO (APRS-IS, raio grande), guardado à parte e só
+        # em resumo, para o Mapa mostrar o alcance de qualquer estação. Não entra
+        # em sightings, então não aparece nas listas, no Resumo nem nos Rankings.
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS region_pos (
+                station TEXT PRIMARY KEY,
+                lat REAL NOT NULL,
+                lon REAL NOT NULL,
+                phg TEXT,
+                path TEXT,
+                ts TEXT NOT NULL
+            )
+            """
+        )
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS region_link (
+                day TEXT NOT NULL,
+                heard_by TEXT NOT NULL,
+                station TEXT NOT NULL,
+                n INTEGER NOT NULL,
+                last TEXT NOT NULL,
+                PRIMARY KEY (day, heard_by, station)
+            )
+            """
+        )
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_region_link_station ON region_link(station)")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_region_link_heard ON region_link(heard_by)")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_region_pos_ts ON region_pos(ts)")
         # Migração leve: bancos criados antes da coluna 'via' existir.
         cur.execute("PRAGMA table_info(sightings)")
         cols = {row["name"] for row in cur.fetchall()}
@@ -427,7 +457,13 @@ def map_data(digi_call: str, hours: int = 0):
         s["la"], s["lo"] = pos[call]
         s["phg"] = phg.get(call.upper())
         out.append(s)
-    return {"stations": out, "home_phg": phg.get(digi_call.upper()),
+    # 2.0.1: estações da região ativas no período (cinza, clicáveis), para o mapa
+    # não ficar vazio quando a sua placa ouviu pouco.
+    with cursor() as cur:
+        reg = known_in_period(cur, since)
+    shown = {s["c"] for s in out} | {digi_call.upper()}
+    others = [{"c": c, "la": la, "lo": lo} for c, (la, lo) in reg.items() if c not in shown]
+    return {"stations": out, "home_phg": phg.get(digi_call.upper()), "others": others,
             "no_position_tx": sorted(c for c, s in st.items() if s["t"] and c not in pos)}
 
 
@@ -476,6 +512,19 @@ def map_data_other(station: str, hours: int = 0):
             p = _phg_of(r["raw"])
             if src and p:
                 phg[src] = p
+        # 2.0.1: resumo da região (APRS-IS, raio grande): quem X ouviu direto e quem ouviu X.
+        reg = region_positions(cur)
+        q = "SELECT heard_by, station, SUM(n) n, MAX(last) last FROM region_link WHERE (heard_by = ? OR station = ?)"
+        a = [X, X]
+        if since:
+            q += " AND last >= ?"
+            a.append(since)
+        cur.execute(q + " GROUP BY heard_by, station", a)
+        links = cur.fetchall()
+    for c, (la, lo, p) in reg.items():
+        pos.setdefault(c, (la, lo))
+        if p and c not in phg:
+            phg[c] = p
 
     seen = set()
     for r in rows:
@@ -499,6 +548,21 @@ def map_data_other(station: str, hours: int = 0):
         if not s["last"] or r["ts"] > s["last"]:
             s["last"] = r["ts"]
 
+    # Região: o mesmo pacote pode estar nos dois lados (sua rede + região), então
+    # vale o MAIOR dos dois números, nunca a soma.
+    reg_d, reg_t = {}, {}
+    for r in links:
+        if r["heard_by"] == X and r["station"] != X:
+            reg_d[r["station"]] = r
+        elif r["station"] == X and r["heard_by"] != X:
+            reg_t[r["heard_by"]] = r
+    for key, tbl in (("d", reg_d), ("t", reg_t)):
+        for c, r in tbl.items():
+            s = S(c)
+            s[key] = max(s[key], r["n"])
+            if not s["last"] or r["last"] > s["last"]:
+                s["last"] = r["last"]
+
     out = []
     for call, s in st.items():
         if call not in pos:
@@ -513,15 +577,87 @@ def map_data_other(station: str, hours: int = 0):
     # tem dados de alcance (mapa não fica vazio) ou com "Estações só da rede".
     # Também servem para a opção "Estações só da rede" nesta tela.
     shown = {s["c"] for s in out}
-    others = [{"c": c, "la": la, "lo": lo} for c, (la, lo) in pos.items() if c != X and c not in shown]
+    # 2.0.1: com a região ligada, só as estações ativas no período (o mapa não enche
+    # com tudo que já passou); sem dados da região, todas as conhecidas, como antes.
+    with cursor() as cur:
+        src = known_in_period(cur, since)
+    others = [{"c": c, "la": la, "lo": lo} for c, (la, lo) in src.items() if c != X and c not in shown]
     return {"stations": out, "home": home, "others": others,
             "no_position_tx": sorted(c for c, s in st.items() if s["t"] and c not in pos)}
+
+
+# ---------------------------------------------------------------------------
+# 2.0.1: tráfego da região (só para o Mapa)
+# ---------------------------------------------------------------------------
+REGION_KEEP_DAYS = 90
+
+
+def region_flush(positions: dict, links: dict):
+    """Grava de uma vez o que o feed da região juntou nos últimos segundos.
+    positions: {station: (lat, lon, phg, path, ts)}
+    links:     {(day, heard_by, station): (n, last)}"""
+    if not positions and not links:
+        return
+    with cursor() as cur:
+        for st, (la, lo, phg, path, ts) in positions.items():
+            cur.execute(
+                "INSERT INTO region_pos(station, lat, lon, phg, path, ts) VALUES (?,?,?,?,?,?) "
+                "ON CONFLICT(station) DO UPDATE SET lat=excluded.lat, lon=excluded.lon, "
+                "phg=COALESCE(excluded.phg, region_pos.phg), path=excluded.path, ts=excluded.ts",
+                (st, la, lo, phg, path, ts),
+            )
+        for (day, hb, st), (n, last) in links.items():
+            cur.execute(
+                "INSERT INTO region_link(day, heard_by, station, n, last) VALUES (?,?,?,?,?) "
+                "ON CONFLICT(day, heard_by, station) DO UPDATE SET n=region_link.n+excluded.n, last=excluded.last",
+                (day, hb, st, n, last),
+            )
+
+
+def region_prune(days: int = REGION_KEEP_DAYS):
+    """Apaga o resumo da região mais velho que `days` dias (o banco não cresce sem fim)."""
+    from datetime import timedelta
+    cut = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="seconds")
+    with cursor() as cur:
+        cur.execute("DELETE FROM region_link WHERE day < ?", (cut[:10],))
+        cur.execute("DELETE FROM region_pos WHERE ts < ?", (cut,))
+
+
+def _region_since(hours):
+    if not hours:
+        return None
+    from datetime import timedelta
+    return (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat(timespec="seconds")
+
+
+def region_positions(cur, since=None):
+    q = "SELECT station, lat, lon, phg FROM region_pos"
+    args = ()
+    if since:
+        q += " WHERE ts >= ?"
+        args = (since,)
+    cur.execute(q, args)
+    return {r["station"]: (r["lat"], r["lon"], r["phg"]) for r in cur.fetchall()}
+
+
+def known_in_period(cur, since=None):
+    """2.0.1: estações com posição vistas no período: as da sua rede/placa
+    (positions.last_seen) + as da região. Sem período = todas."""
+    q, a = "SELECT station, lat, lon FROM positions", ()
+    if since:
+        q += " WHERE last_seen >= ?"
+        a = (since,)
+    cur.execute(q, a)
+    out = {r["station"]: (r["lat"], r["lon"]) for r in cur.fetchall()}
+    for c, (la, lo, _p) in region_positions(cur, since).items():
+        out.setdefault(c, (la, lo))
+    return out
 
 
 def known_stations():
     """Indicativos com posição conhecida (para o campo de busca do Mapa)."""
     with cursor() as cur:
-        cur.execute("SELECT station FROM positions ORDER BY station")
+        cur.execute("SELECT station FROM positions UNION SELECT station FROM region_pos ORDER BY station")
         return [r["station"] for r in cur.fetchall()]
 
 
@@ -537,9 +673,16 @@ def station_path(station: str, digi_call: str):
         )
         row = cur.fetchone()
         if not row:
-            return None
+            # 2.0.1: estação só da região: usa o último caminho guardado no resumo.
+            cur.execute("SELECT ts, station, path FROM region_pos WHERE station = ?", (X,))
+            rp = cur.fetchone()
+            if not rp or not rp["path"]:
+                return None
+            row = {"ts": rp["ts"], "raw": f"{X}>APRS,{rp['path']}:"}
         cur.execute("SELECT station, lat, lon FROM positions")
         pos = {r["station"]: (r["lat"], r["lon"]) for r in cur.fetchall()}
+        for c, (la, lo, _p) in region_positions(cur).items():
+            pos.setdefault(c, (la, lo))
     src, path = _split_raw(row["raw"])
     parts = [p for p in (path or "").split(",") if p]
     hops, receiver, internet = [], None, False

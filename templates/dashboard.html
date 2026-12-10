@@ -288,6 +288,7 @@
         <label><input type="checkbox" id="map-phg" checked><span class="map-dot" style="background:transparent;border:2px dashed #a78bfa"></span><span data-i18n="map_phg">Círculo PHG (teórico)</span></label>
         <label><input type="checkbox" id="map-rel" checked><span class="map-dot" style="background:#94a3b8"></span><span data-i18n="map_relayed">Estações ouvidas por digi</span></label>
         <label><input type="checkbox" id="map-net"><span class="map-dot" style="background:#3b82f6"></span><span data-i18n="map_network">Estações só da rede (APRS-IS)</span></label>
+        <label><input type="checkbox" id="map-reg" checked><span class="map-dot" style="background:#94a3b8"></span><span data-i18n="map_region">Estações da região (clique para ver o alcance)</span></label>
         <label><input type="checkbox" id="map-lbl"><span class="map-dot" style="background:#fff"></span><span data-i18n="map_labels">Nomes sempre (senão só com zoom)</span></label>
         <label><input type="checkbox" id="map-anim" checked><span data-i18n="map_anim">Animação das ondas</span></label>
         <label><input type="checkbox" id="map-p95" checked><span class="map-dot" style="background:#fbbf24"></span><span data-i18n="map_p95">Ignorar extremos (percentil 95)</span></label>
@@ -303,6 +304,8 @@
   </section>
 
   <section id="tab-rankings" class="tab">
+    <div class="panel alert-panel kiss-alert" style="display:none;"><span data-i18n="kiss_rankings">Para ver o ranking das suas estações, conecte a sua placa por TCP KISS em Configurações.</span>
+      <button type="button" class="action secondary" onclick="goToSettings()" data-i18n="btn_go_settings" style="margin-left:10px;">Configurar agora</button></div>
     <div class="two-col">
       <div class="panel">
         <h2 data-i18n="rankings_dx_outbound">Ranking DX — Outbound (quem ouviu o digi)</h2>
@@ -553,6 +556,11 @@
             <input id="cfg-aprsis-radius" type="number" min="1" placeholder="20">
             <span class="hint" data-i18n="settings_aprsis_radius_hint" style="font-size:11px;">Igual ao Server Filter da aba IGATE do digi, mas é a conexão do dashboard com a rede — independente da dele. Padrão: 20km.</span>
           </div>
+          <div class="field">
+            <label data-i18n="settings_region_km">Região do mapa (raio, km)</label>
+            <input id="cfg-region-km" type="number" min="0" max="1000" placeholder="400">
+            <span class="hint" data-i18n="settings_region_km_hint" style="font-size:11px;">Tráfego da rede APRS-IS usado só no Mapa, para ver o alcance de qualquer estação da região. Não entra nas listas nem nos Rankings. 0 = desligado. Padrão: 400 km.</span>
+          </div>
         </div>
       </details>
 
@@ -649,6 +657,7 @@ const TRANSLATIONS = {
     btn_download_update: "Baixar atualização",
     settings_ssid_hint: "O número depois do traço no indicativo (ex: o \"10\" em LU6JMF-10) — identifica o equipamento, nada a ver com WiFi.",
     settings_aprsis_radius: "Server Filter (raio, km)",
+    settings_region_km: "Região do mapa (raio, km)", settings_region_km_hint: "Tráfego da rede APRS-IS usado só no Mapa, para ver o alcance de qualquer estação da região. Não entra nas listas nem nos Rankings. 0 = desligado. Padrão: 400 km.",
     settings_aprsis_radius_hint: "Igual ao Server Filter da aba IGATE do digi, mas é a conexão do dashboard com a rede — independente da dele. Padrão: 20km.",
     bln_title: "Boletins (BLN1-4)",
     bln_hint: "Repetem sozinhos sempre no mesmo intervalo escolhido. Texto transmitido limitado a ~50 caracteres — acima disso pode sair cortado no ar.",
@@ -675,18 +684,18 @@ const TRANSLATIONS = {
     map_fit: "Enquadrar",
     map_p95: "Ignorar extremos (percentil 95)", map_heat: "Mapa de calor (estações ouvidas)", map_last_path: "caminho do último pacote",
     map_no_reach: "Sem dados de alcance desta estação neste período. Tente \"Tudo\", ou clique em outra estação (cinza).",
-    map_click_range: "clique para ver o alcance desta estação", map_loading: "carregando…", map_from_you: "de você", nav_map: "Mapa", map_station: "Estação", map_go: "Ver", map_back_mine: "voltar para a minha estação", map_see_range: "ver alcance desta estação", map_not_found: "Sem posição conhecida para esta estação no banco.", map_other_note: "Alcance tirado só dos pacotes que o APRS Plus recebeu (RF + rede no raio do filtro). Pode sair menor que o real.",
+    map_click_range: "clique para ver o alcance desta estação", map_loading: "carregando…", map_from_you: "de você", nav_map: "Mapa", map_station: "Estação", map_go: "Ver", map_back_mine: "voltar para a minha estação", map_see_range: "ver alcance desta estação", map_not_found: "Sem posição conhecida para esta estação no banco.", map_other_note: "Alcance montado com os pacotes que o APRS Plus recebeu enquanto estava aberto (sua placa + rede da região). Cresce com o tempo e pode sair menor que o real.",
     map_period: "Período", map_7d: "7 dias", map_30d: "30 dias", map_all: "Tudo", map_show: "Mostrar",
     map_wave_rx: "Ondas RX (quem eu ouvi direto)", map_wave_tx: "Ondas TX (quem me ouviu direto)", map_phg: "Círculo PHG (teórico)",
-    map_relayed: "Estações ouvidas por digi", map_network: "Estações só da rede (APRS-IS)", map_labels: "Nomes sempre (senão só com zoom)",
+    map_relayed: "Estações ouvidas por digi", map_network: "Estações só da rede (APRS-IS)", map_region: "Estações da região (clique para ver o alcance)", kiss_map: "Para ver o alcance real da sua estação, conecte a sua placa por TCP KISS.", kiss_rankings: "Para ver o ranking das suas estações, conecte a sua placa por TCP KISS em Configurações.", map_labels: "Nomes sempre (senão só com zoom)",
     map_anim: "Animação das ondas", map_summary: "Resumo do período", map_rx_direct: "RX direto", map_tx_direct: "TX direto",
     map_stations: "estações", map_farthest: "mais longe", map_phg_yours: "da sua estação",
     map_cat_both: "ouvi direto e me ouviu", map_cat_d: "ouvi direto", map_cat_t: "me ouviu direto", map_cat_r: "ouvida por digi", map_cat_n: "só na rede",
     map_az: "azimute", map_heard_direct: "Ouvi direto", map_heard_relayed: "por digi", map_heard_me: "Me ouviu direto", map_on_net: "na rede",
     map_last: "Último", map_no_phg: "sem PHG", map_too_far: "longe demais: fora das ondas (provável laço pela internet)",
-    map_open_aprsfi: "abrir no aprs.fi", map_no_pos_tx: "Me ouviram direto, mas sem posição no banco:",
+    map_open_aprsfi: "abrir no aprs.fi", map_no_pos_tx: "Me ouviram direto, mas sem posição no banco:", map_empty: "Nenhuma estação com posição neste período. Ver:",
     map_legend_html: "<span class=\"map-dot\" style=\"background:#a855f7\"></span> roxo = ouvi direto <b>e</b> me ouviu direto.<br>As ondas vão, em cada direção, até a estação mais longe alcançada direto. O PHG é o alcance teórico declarado.<br>Clique numa estação para ver o alcance dela; passe o mouse para ver o resumo. O mapa de fundo (OpenStreetMap) precisa de internet.",
-    about_changes_html: "- Novo nome: APRS Plus (antes APRS Digipeater Dashboard), com logo novo<br>- Nova aba Mapa: estações no mapa e o alcance REAL em ondas — RX (quem você ouviu direto) e TX (quem ouviu você direto) — junto com o círculo do PHG<br>- TX contado do jeito certo: vale quem ouviu você PRIMEIRO; se o pacote chegou ao iGate por outro digi, conta esse digi, não o iGate<br>- Estações agrupadas quando o mapa está longe, para não virar bagunça; filtros de período (24 h, 7 dias, 30 dias, tudo)<br>- Na primeira vez que abre, copia suas configurações e histórico da pasta antiga (APRSDashboard), sem apagar nada<br>- Aba Log ESP32 retirada (o firmware não envia mais esse log)",
+    about_changes_html: "<b>2.0.1</b><br>- Mapa: estações da região (até 400 km, ajustável) recebidas da rede APRS-IS, guardadas à parte só para o mapa; clique em qualquer uma para ver o alcance dela<br>- Mapa: as suas estações no mesmo ponto da estrela aparecem em volta dela; aviso quando o período não tem estações<br>- Avisos no Mapa e nos Rankings quando a placa não está conectada por TCP KISS<br>- Conexão com a rede APRS-IS entra com o seu indicativo (só recebe) quando o login é N0CALL, que muitos servidores recusam<br><b>2.0.0</b><br>- Novo nome: APRS Plus (antes APRS Digipeater Dashboard), com logo novo<br>- Nova aba Mapa: estações no mapa e o alcance REAL em ondas — RX (quem você ouviu direto) e TX (quem ouviu você direto) — junto com o círculo do PHG<br>- TX contado do jeito certo: vale quem ouviu você PRIMEIRO; se o pacote chegou ao iGate por outro digi, conta esse digi, não o iGate<br>- Estações agrupadas quando o mapa está longe, para não virar bagunça; filtros de período (24 h, 7 dias, 30 dias, tudo)<br>- Na primeira vez que abre, copia suas configurações e histórico da pasta antiga (APRSDashboard), sem apagar nada<br>- Aba Log ESP32 retirada (o firmware não envia mais esse log)",
   },
   es: {
     app_title: "APRS Plus",
@@ -742,6 +751,7 @@ const TRANSLATIONS = {
     btn_download_update: "Descargar actualización",
     settings_ssid_hint: "El número después del guion en el indicativo (ej: el \"10\" en LU6JMF-10) — identifica el equipo, nada que ver con WiFi.",
     settings_aprsis_radius: "Server Filter (radio, km)",
+    settings_region_km: "Región del mapa (radio, km)", settings_region_km_hint: "Tráfico de la red APRS-IS usado solo en el Mapa, para ver el alcance de cualquier estación de la región. No entra en las listas ni en los Rankings. 0 = desactivado. Por defecto: 400 km.",
     settings_aprsis_radius_hint: "Igual al Server Filter de la pestaña IGATE del digi, pero es la conexión del dashboard con la red — independiente de la de él. Por defecto: 20km.",
     bln_title: "Boletines (BLN1-4)",
     bln_hint: "Se repiten solos siempre en el mismo intervalo elegido. Texto transmitido limitado a ~50 caracteres — más que eso puede salir cortado en el aire.",
@@ -768,18 +778,18 @@ const TRANSLATIONS = {
     map_fit: "Encuadrar",
     map_p95: "Ignorar extremos (percentil 95)", map_heat: "Mapa de calor (estaciones escuchadas)", map_last_path: "camino del último paquete",
     map_no_reach: "Sin datos de alcance de esta estación en este período. Probá \"Todo\", o hacé clic en otra estación (gris).",
-    map_click_range: "hacé clic para ver el alcance de esta estación", map_loading: "cargando…", map_from_you: "de vos", nav_map: "Mapa", map_station: "Estación", map_go: "Ver", map_back_mine: "volver a mi estación", map_see_range: "ver alcance de esta estación", map_not_found: "No hay posición conocida de esta estación en la base.", map_other_note: "Alcance obtenido solo de los paquetes que recibió APRS Plus (RF + red en el radio del filtro). Puede salir menor que el real.",
+    map_click_range: "hacé clic para ver el alcance de esta estación", map_loading: "cargando…", map_from_you: "de vos", nav_map: "Mapa", map_station: "Estación", map_go: "Ver", map_back_mine: "volver a mi estación", map_see_range: "ver alcance de esta estación", map_not_found: "No hay posición conocida de esta estación en la base.", map_other_note: "Alcance armado con los paquetes que APRS Plus recibió mientras estaba abierto (tu placa + red de la región). Crece con el tiempo y puede salir menor que el real.",
     map_period: "Período", map_7d: "7 días", map_30d: "30 días", map_all: "Todo", map_show: "Mostrar",
     map_wave_rx: "Ondas RX (a quién escuché directo)", map_wave_tx: "Ondas TX (quién me escuchó directo)", map_phg: "Círculo PHG (teórico)",
-    map_relayed: "Estaciones escuchadas por digi", map_network: "Estaciones solo de la red (APRS-IS)", map_labels: "Nombres siempre (si no, solo con zoom)",
+    map_relayed: "Estaciones escuchadas por digi", map_network: "Estaciones solo de la red (APRS-IS)", map_region: "Estaciones de la región (clic para ver el alcance)", kiss_map: "Para ver el alcance real de tu estación, conectá tu placa por TCP KISS.", kiss_rankings: "Para ver el ranking de tus estaciones, conectá tu placa por TCP KISS en Configuración.", map_labels: "Nombres siempre (si no, solo con zoom)",
     map_anim: "Animación de las ondas", map_summary: "Resumen del período", map_rx_direct: "RX directo", map_tx_direct: "TX directo",
     map_stations: "estaciones", map_farthest: "más lejos", map_phg_yours: "de tu estación",
     map_cat_both: "escuché directo y me escuchó", map_cat_d: "escuché directo", map_cat_t: "me escuchó directo", map_cat_r: "escuchada por digi", map_cat_n: "solo en la red",
     map_az: "azimut", map_heard_direct: "Escuché directo", map_heard_relayed: "por digi", map_heard_me: "Me escuchó directo", map_on_net: "en la red",
     map_last: "Último", map_no_phg: "sin PHG", map_too_far: "demasiado lejos: fuera de las ondas (probable bucle por internet)",
-    map_open_aprsfi: "abrir en aprs.fi", map_no_pos_tx: "Me escucharon directo, pero sin posición en la base:",
+    map_open_aprsfi: "abrir en aprs.fi", map_no_pos_tx: "Me escucharon directo, pero sin posición en la base:", map_empty: "Ninguna estación con posición en este período. Ver:",
     map_legend_html: "<span class=\"map-dot\" style=\"background:#a855f7\"></span> violeta = escuché directo <b>y</b> me escuchó directo.<br>Las ondas llegan, en cada dirección, hasta la estación más lejana alcanzada directo. El PHG es el alcance teórico declarado.<br>Hacé clic en una estación para ver su alcance; pasá el mouse para ver el resumen. El mapa de fondo (OpenStreetMap) necesita internet.",
-    about_changes_html: "- Nuevo nombre: APRS Plus (antes APRS Digipeater Dashboard), con logo nuevo<br>- Nueva pestaña Mapa: estaciones en el mapa y el alcance REAL en ondas — RX (a quién escuchaste directo) y TX (quién te escuchó directo) — junto con el círculo del PHG<br>- TX contado correctamente: cuenta quién te escuchó PRIMERO; si el paquete llegó al iGate por otro digi, cuenta ese digi, no el iGate<br>- Estaciones agrupadas cuando el mapa está lejos, para que no sea un lío; filtros de período (24 h, 7 días, 30 días, todo)<br>- La primera vez que abre, copia tu configuración e historial de la carpeta anterior (APRSDashboard), sin borrar nada<br>- Pestaña Log ESP32 retirada (el firmware ya no envía ese log)",
+    about_changes_html: "<b>2.0.1</b><br>- Mapa: estaciones de la región (hasta 400 km, ajustable) recibidas de la red APRS-IS, guardadas aparte solo para el mapa; clic en cualquiera para ver su alcance<br>- Mapa: tus estaciones en el mismo punto de la estrella aparecen alrededor de ella; aviso cuando el período no tiene estaciones<br>- Avisos en el Mapa y en los Rankings cuando la placa no está conectada por TCP KISS<br>- La conexión con la red APRS-IS entra con tu indicativo (solo recibe) cuando el login es N0CALL, que muchos servidores rechazan<br><b>2.0.0</b><br>- Nuevo nombre: APRS Plus (antes APRS Digipeater Dashboard), con logo nuevo<br>- Nueva pestaña Mapa: estaciones en el mapa y el alcance REAL en ondas — RX (a quién escuchaste directo) y TX (quién te escuchó directo) — junto con el círculo del PHG<br>- TX contado correctamente: cuenta quién te escuchó PRIMERO; si el paquete llegó al iGate por otro digi, cuenta ese digi, no el iGate<br>- Estaciones agrupadas cuando el mapa está lejos, para que no sea un lío; filtros de período (24 h, 7 días, 30 días, todo)<br>- La primera vez que abre, copia tu configuración e historial de la carpeta anterior (APRSDashboard), sin borrar nada<br>- Pestaña Log ESP32 retirada (el firmware ya no envía ese log)",
   },
   en: {
     app_title: "APRS Plus",
@@ -835,6 +845,7 @@ const TRANSLATIONS = {
     btn_download_update: "Download update",
     settings_ssid_hint: "The number after the dash in the callsign (e.g. the \"10\" in LU6JMF-10) — identifies the device, nothing to do with WiFi.",
     settings_aprsis_radius: "Server Filter (radius, km)",
+    settings_region_km: "Map region (radius, km)", settings_region_km_hint: "APRS-IS traffic used only on the Map, to see the range of any station in the region. It does not go into the lists or Rankings. 0 = off. Default: 400 km.",
     settings_aprsis_radius_hint: "Same idea as the Server Filter on the digi's IGATE tab, but this is the dashboard's own connection to the network — independent of the digi's. Default: 20km.",
     bln_title: "Bulletins (BLN1-4)",
     bln_hint: "They repeat on their own, always at the same chosen interval. Transmitted text is limited to ~50 characters — beyond that it may get cut off on the air.",
@@ -861,18 +872,18 @@ const TRANSLATIONS = {
     map_fit: "Fit to view",
     map_p95: "Ignore outliers (95th percentile)", map_heat: "Heatmap (stations heard)", map_last_path: "last packet path",
     map_no_reach: "No range data for this station in this period. Try \"All\", or click another station (gray).",
-    map_click_range: "click to see this station's range", map_loading: "loading…", map_from_you: "from you", nav_map: "Map", map_station: "Station", map_go: "Go", map_back_mine: "back to my station", map_see_range: "see this station's range", map_not_found: "No known position for this station in the database.", map_other_note: "Range taken only from packets APRS Plus received (RF + network within the filter radius). It may come out smaller than the real one.",
+    map_click_range: "click to see this station's range", map_loading: "loading…", map_from_you: "from you", nav_map: "Map", map_station: "Station", map_go: "Go", map_back_mine: "back to my station", map_see_range: "see this station's range", map_not_found: "No known position for this station in the database.", map_other_note: "Range built from the packets APRS Plus received while it was open (your board + region network). It grows over time and may come out smaller than the real one.",
     map_period: "Period", map_7d: "7 days", map_30d: "30 days", map_all: "All", map_show: "Show",
     map_wave_rx: "RX waves (who I heard directly)", map_wave_tx: "TX waves (who heard me directly)", map_phg: "PHG circle (theoretical)",
-    map_relayed: "Stations heard via digi", map_network: "Network-only stations (APRS-IS)", map_labels: "Always show names (otherwise only when zoomed)",
+    map_relayed: "Stations heard via digi", map_network: "Network-only stations (APRS-IS)", map_region: "Stations in the region (click to see the range)", kiss_map: "To see your station's real range, connect your board via TCP KISS.", kiss_rankings: "To see your stations' ranking, connect your board via TCP KISS in Settings.", map_labels: "Always show names (otherwise only when zoomed)",
     map_anim: "Wave animation", map_summary: "Period summary", map_rx_direct: "RX direct", map_tx_direct: "TX direct",
     map_stations: "stations", map_farthest: "farthest", map_phg_yours: "of your station",
     map_cat_both: "heard directly and heard me", map_cat_d: "heard directly", map_cat_t: "heard me directly", map_cat_r: "heard via digi", map_cat_n: "network only",
     map_az: "azimuth", map_heard_direct: "Heard directly", map_heard_relayed: "via digi", map_heard_me: "Heard me directly", map_on_net: "on network",
     map_last: "Last", map_no_phg: "no PHG", map_too_far: "too far: left out of the waves (likely an internet loop)",
-    map_open_aprsfi: "open on aprs.fi", map_no_pos_tx: "Heard me directly, but no position in the database:",
+    map_open_aprsfi: "open on aprs.fi", map_no_pos_tx: "Heard me directly, but no position in the database:", map_empty: "No station with a position in this period. See:",
     map_legend_html: "<span class=\"map-dot\" style=\"background:#a855f7\"></span> purple = heard directly <b>and</b> heard me directly.<br>In each direction the waves reach the farthest station reached directly. PHG is the declared theoretical range.<br>Click a station to see its range; hover to see a summary. The background map (OpenStreetMap) needs internet.",
-    about_changes_html: "- New name: APRS Plus (formerly APRS Digipeater Dashboard), with a new logo<br>- New Map tab: stations on a map and your REAL range as waves — RX (who you heard directly) and TX (who heard you directly) — next to the PHG circle<br>- TX counted correctly: what counts is who heard you FIRST; if the packet reached the iGate through another digi, that digi counts, not the iGate<br>- Stations are grouped when zoomed out so it doesn't get messy; period filters (24 h, 7 days, 30 days, all)<br>- The first time it opens, it copies your settings and history from the old folder (APRSDashboard), deleting nothing<br>- ESP32 Log tab removed (the firmware no longer sends that log)",
+    about_changes_html: "<b>2.0.1</b><br>- Map: stations in the region (up to 400 km, adjustable) received from the APRS-IS network, kept apart just for the map; click any of them to see its range<br>- Map: your stations at the same spot as the star are shown around it; notice when the period has no stations<br>- Notices on the Map and Rankings when the board is not connected via TCP KISS<br>- The APRS-IS connection logs in with your callsign (receive only) when the login is N0CALL, which many servers refuse<br><b>2.0.0</b><br>- New name: APRS Plus (formerly APRS Digipeater Dashboard), with a new logo<br>- New Map tab: stations on a map and your REAL range as waves — RX (who you heard directly) and TX (who heard you directly) — next to the PHG circle<br>- TX counted correctly: what counts is who heard you FIRST; if the packet reached the iGate through another digi, that digi counts, not the iGate<br>- Stations are grouped when zoomed out so it doesn't get messy; period filters (24 h, 7 days, 30 days, all)<br>- The first time it opens, it copies your settings and history from the old folder (APRSDashboard), deleting nothing<br>- ESP32 Log tab removed (the firmware no longer sends that log)",
   },
 };
 
@@ -1412,6 +1423,7 @@ async function loadSettings() {
   $('cfg-msg-path').value = s.messaging_path ?? 'WIDE1-1,WIDE2-1';
   $('cfg-aprsis-enabled').checked = s.aprs_is_enabled !== false;
   $('cfg-aprsis-radius').value = s.aprs_is_radius_km ?? 20;
+  $('cfg-region-km').value = s.aprs_is_region_km ?? 400;
 
   // "Seu indicativo" quase sempre é o mesmo do digi (é você quem opera os
   // dois) — preenche sozinho até a pessoa digitar algo diferente.
@@ -1467,6 +1479,7 @@ async function saveSettings() {
     messaging_path: ($('cfg-msg-path').value || '').trim().toUpperCase(),
     aprs_is_enabled: $('cfg-aprsis-enabled').checked,
     aprs_is_radius_km: $('cfg-aprsis-radius').value || 20,
+    aprs_is_region_km: $('cfg-region-km').value === '' ? 400 : $('cfg-region-km').value,
     aprs_is_filter: '',
   };
   try {
@@ -1581,6 +1594,7 @@ loadRankings();
 // 2.0.0: aba Mapa — alcance real (RX/TX) em ondas + PHG
 // ---------------------------------------------------------------------
 const MAP_R = 6371, MAP_NS = 36, MAP_MAXKM = 800;  // > 800 km: provável laço pela internet, fica fora das ondas
+const MAP_NEARKM = 0.3;  // 2.0.1: até 300 m da estrela = mesmo ponto (vai no anel em volta dela)
 const mapRad = d => d * Math.PI / 180, mapDeg = r => r * 180 / Math.PI;
 function mapDist(a, b, c, d) { const p = mapRad(c - a), q = mapRad(d - b); const x = Math.sin(p/2)**2 + Math.cos(mapRad(a)) * Math.cos(mapRad(c)) * Math.sin(q/2)**2; return 2 * MAP_R * Math.asin(Math.sqrt(x)); }
 function mapBrg(a, b, c, d) { const y = Math.sin(mapRad(d - b)) * Math.cos(mapRad(c)); const x = Math.cos(mapRad(a)) * Math.sin(mapRad(c)) - Math.sin(mapRad(a)) * Math.cos(mapRad(c)) * Math.cos(mapRad(d - b)); return (mapDeg(Math.atan2(y, x)) + 360) % 360; }
@@ -1598,6 +1612,7 @@ let mapStation = '';  // '' = a estação do próprio app
 let mapReq = 0;
 let mapUserMoved = false, mapFitting = false;  // se você mexeu no mapa, o redimensionar não reenquadra
 let mapMine = null, mapMineMk = null;
+let mapNear = null;  // 2.0.1: estações no mesmo ponto da estrela, desenhadas em volta dela
 let mapMineData = null, mapProfMineRx = null, mapProfMineTx = null;  // comparar: as SUAS ondas junto com as da outra estação  // posição da estação do app (para distância/azimute das outras)
 
 function mapCat(s) { if (s.d && s.t) return 'both'; if (s.d) return 'd'; if (s.t) return 't'; if (s.r) return 'r'; if (s.n) return 'n'; return null; }
@@ -1667,7 +1682,7 @@ function mapInit() {
     document.querySelectorAll('#map-per button').forEach(x => x.classList.remove('on')); b.classList.add('on');
     mapHours = +b.dataset.h; mapLoad(true);
   });
-  ['map-rel', 'map-net', 'map-lbl', 'map-phg'].forEach(id => $(id).onchange = () => mapRender(false));
+  ['map-rel', 'map-net', 'map-reg', 'map-lbl', 'map-phg'].forEach(id => $(id).onchange = () => mapRender(false));
   $('map-cmp').onchange = () => mapLoad(true);
   $('map-p95').onchange = () => mapRender(true);
   $('map-heat').onchange = () => mapRender(false);
@@ -1784,6 +1799,7 @@ function mapRender(fit) {
   if (mapCluster) mapObj.removeLayer(mapCluster);
   if (mapHomeMk) mapObj.removeLayer(mapHomeMk);
   if (mapMineMk) { mapObj.removeLayer(mapMineMk); mapMineMk = null; }
+  if (mapNear) { mapObj.removeLayer(mapNear); mapNear = null; }
   const other = !mapData.mine;
   // A estação que você está vendo: laranja se é a sua, azul se é outra.
   mapHomeMk = L.marker([H.la, H.lo], { icon: L.divIcon({ className: 'map-home' + (other ? ' map-home-other' : ''), html: '★', iconSize: [22, 22] }), zIndexOffset: 10000 })
@@ -1798,6 +1814,11 @@ function mapRender(fit) {
   mapLinks = [];
   const rx = [], tx = [];
   const showLbl = $('map-lbl').checked || mapObj.getZoom() >= 10;
+  // 2.0.1: estações a menos de MAP_NEARKM da estrela (ex.: as outras SSIDs da mesma casa)
+  // ficariam escondidas embaixo dela; vão num anel em volta da estrela, fora do cluster.
+  mapNear = L.layerGroup();
+  const nearList = mapData.stations.filter(s => s.km < MAP_NEARKM && mapCat(s));
+  let nearI = 0;
   for (const s of mapData.stations) {
     const k = mapCat(s);
     if (!k) continue;
@@ -1813,19 +1834,29 @@ function mapRender(fit) {
     if (showLbl) m.on('mouseover', () => m.setTooltipContent(mapHover(s))).on('mouseout', () => m.setTooltipContent(s.c));
     m.on('click', () => { mapHidePath(); $('map-st').value = s.c; mapGoStation(s.c); });
     m.on('mouseover', () => mapShowPath(s.c, showLbl ? null : m)).on('mouseout', mapHidePath);
-    mapCluster.addLayer(m);
+    if (s.km < MAP_NEARKM) {
+      const a = (225 + nearI++ * 360 / nearList.length) * Math.PI / 180, R0 = 24;
+      const dx = Math.round(Math.sin(a) * R0), dy = Math.round(-Math.cos(a) * R0);
+      const ic = m.options.icon.options;
+      m.setIcon(L.divIcon({ className: '', html: ic.html, iconSize: [z, z], iconAnchor: [z / 2 - dx, z / 2 - dy], tooltipAnchor: [dx + (dx < 0 ? -4 : 4), dy] }));
+      m.setLatLng([H.la, H.lo]);
+      const tt = m.getTooltip(); if (tt) tt.options.direction = dx < 0 ? 'left' : 'right';
+      mapNear.addLayer(m);
+    } else mapCluster.addLayer(m);
   }
   // Estação sem dados de alcance no período: mostra as outras estações conhecidas
   // (cinza, clicáveis) para o mapa não ficar vazio.
-  const showOthers = !mapData.mine && (!mapData.stations.length || $('map-net').checked);
+  // 2.0.1: estações da região (cinza) — conhecidas pela rede no período, clicáveis.
+  const showOthers = $('map-reg').checked || (!mapData.mine && !mapData.stations.length);
   for (const o of (showOthers ? (mapData.others || []) : [])) {
-    const oc = mapData.stations.length ? '#3b82f6' : '#94a3b8';  // azul = só da rede; cinza = sem dados de alcance
+    const oc = '#94a3b8';
     const m = L.marker([o.la, o.lo], { icon: L.divIcon({ className: '', html: `<div class="map-pin" style="width:9px;height:9px;background:${oc}"></div>`, iconSize: [9, 9] }) })
       .bindTooltip(showLbl ? o.c : `<b>${o.c}</b><br>${t('map_click_range')}`, { permanent: showLbl, direction: 'right', className: 'map-lbl', offset: [6, 0] });
     m.on('click', () => { $('map-st').value = o.c; mapGoStation(o.c); });
     mapCluster.addLayer(m);
   }
   mapObj.addLayer(mapCluster);
+  mapNear.addTo(mapObj);
   // Percentil 95 (como o aprs.to): descarta os 5% mais longes antes de desenhar as ondas,
   // para uma abertura rara (tropo) não esticar o alcance "normal". O resumo mostra o máximo real.
   mapProfRx = mapProfile(mapP95(rx), H); mapProfTx = mapProfile(mapP95(tx), H);
@@ -1849,8 +1880,12 @@ function mapRender(fit) {
     `<div class="map-stat"><span class="map-dot" style="background:${mapData.mine ? '#22c55e' : '#38bdf8'}"></span> ${t('map_rx_direct')}: <b>${nRx}</b> ${t('map_stations')}<br>${t('map_farthest')}: ${fr ? `<b>${fr.km.toFixed(0)} km</b> (${fr.c})` : '—'}</div>` +
     `<div class="map-stat"><span class="map-dot" style="background:${mapData.mine ? '#f97316' : '#ec4899'}"></span> ${t('map_tx_direct')}: <b>${nTx}</b> ${t('map_stations')}<br>${t('map_farthest')}: ${ft ? `<b>${ft.km.toFixed(0)} km</b> (${ft.c})` : '—'}</div>` +
     (H.phg ? `<div class="map-stat">PHG${H.phg} ${mapData.mine ? t('map_phg_yours') : H.c} ≈ <b>${mapPhgKm(H.phg).toFixed(0)} km</b></div>` : '') +
-    (mapData.no_position_tx && mapData.no_position_tx.length ? `<div class="map-note">${t('map_no_pos_tx')} ${mapData.no_position_tx.join(', ')}</div>` : '');
+    (mapData.no_position_tx && mapData.no_position_tx.length ? `<div class="map-note">${t('map_no_pos_tx')} ${mapData.no_position_tx.join(', ')}</div>` : '') +
+    (mapData.mine && feedState && !feedState.kiss_connected ? `<div class="map-note">⚠ ${t('kiss_map')} <a onclick="goToSettings()">${t('btn_go_settings')}</a></div>` : '') +
+    (!mapData.stations.some(s => mapCat(s)) && !(mapData.others || []).length && mapHours ? `<div class="map-note">⚠ ${t('map_empty')} <a onclick="mapSetHours(${mapHours < 168 ? 168 : 720})">${t(mapHours < 168 ? 'map_7d' : 'map_30d')}</a></div>` : '');
 }
+
+function mapSetHours(h) { const b = document.querySelector(`#map-per button[data-h="${h}"]`); if (b) b.click(); }
 
 function mapShape(ctx, prof, f, H) {
   const pts = prof.map((km, i) => mapObj.latLngToContainerPoint(mapDest(H.la, H.lo, (i + 0.5) * 360 / MAP_NS, Math.max(km * f, 0.01))));
@@ -2068,6 +2103,13 @@ document.querySelectorAll('table.sortable th').forEach(th => th.title = t('sort_
 setInterval(loadOverview, 60000);
 setInterval(() => { if ($('tab-map').classList.contains('active') && !mapPopupOpen) mapLoad(false); }, 60000);
 setInterval(loadRankings, 60000);
+// 2.0.1: estado do TCP KISS, para os avisos do Mapa e dos Rankings.
+let feedState = null;
+async function loadFeeds() {
+  try { feedState = await jget('/api/feeds'); } catch (e) { return; }
+  document.querySelectorAll('.kiss-alert').forEach(el => el.style.display = feedState.kiss_connected ? 'none' : '');
+}
+loadFeeds(); setInterval(loadFeeds, 30000);
 setInterval(() => { if ($('tab-messages').classList.contains('active')) loadMessages(); }, 15000);
 </script>
 

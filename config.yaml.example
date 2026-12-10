@@ -47,6 +47,10 @@ aprs_is:
   login_callsign: "N0CALL"
   passcode: "-1"
   filter: ""
+  # 2.0.1: raio (km) da região do Mapa. Uma segunda conexão, só leitura, guarda
+  # à parte um resumo (posição, PHG, quem ouviu quem direto) para ver o alcance
+  # de qualquer estação. Não entra nas listas nem nos Rankings. 0 = desligado.
+  region_km: 400
 
 web:
   host: "0.0.0.0"

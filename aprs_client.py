@@ -208,6 +208,7 @@ class _KissLocalFeed(threading.Thread):
         self.port = port
         self.on_tnc2 = on_tnc2
         self._stop = threading.Event()
+        self.connected = False  # 2.0.1: para os avisos "conecte por TCP KISS"
 
     def stop(self):
         self._stop.set()
@@ -220,6 +221,7 @@ class _KissLocalFeed(threading.Thread):
                 with socket.create_connection((self.host, self.port), timeout=30) as sock:
                     sock.settimeout(60)
                     log.info("[%s] conectado", self.name)
+                    self.connected = True
                     backoff = 5
                     buf = bytearray()
                     while not self._stop.is_set():
@@ -246,6 +248,7 @@ class _KissLocalFeed(threading.Thread):
                             except Exception:
                                 log.exception("[%s] erro processando frame KISS", self.name)
             except Exception as e:
+                self.connected = False
                 log.warning("[%s] desconectado (%s), tentando de novo em %ss", self.name, e, backoff)
                 time.sleep(backoff)
                 backoff = min(backoff * 2, 120)
@@ -475,6 +478,63 @@ class AprsFeeds:
         self.digi_lon = config["digi"]["lon"]
         self.my_callsign = config.get("messaging", {}).get("my_callsign", self.digi_call.split("-")[0])
         self._threads = []
+        self._kiss = None
+        # 2.0.1: resumo da região (só para o Mapa), juntado em memória e gravado a cada REGION_FLUSH_S.
+        self._reg_lock = threading.Lock()
+        self._reg_pos, self._reg_links = {}, {}
+
+    @property
+    def kiss_connected(self) -> bool:
+        return bool(self._kiss and self._kiss.connected)
+
+    REGION_FLUSH_S = 30
+
+    def _is_login(self, ai) -> str:
+        """2.0.1: os servidores aprsc recusam o login N0CALL/NOCALL ("Login by user
+        not allowed") e não mandam nada. Nesse caso entra com o indicativo da
+        estação, sem senha (pass -1 = só recebe, nunca transmite na rede)."""
+        call = (ai.get("login_callsign") or "").strip().upper()
+        if not call or call in ("N0CALL", "NOCALL"):
+            call = self.digi_call.split("-")[0] or "N0CALL"
+        return call
+
+    def _handle_region(self, line):
+        """Pacote da região (filtro de raio grande do APRS-IS). NÃO vai para sightings:
+        guarda só a última posição/PHG/caminho e "quem ouviu direto" por dia."""
+        try:
+            packet = aprslib.parse(line)
+        except (aprslib.ParseError, aprslib.UnknownFormat):
+            return
+        src = (packet.get("from") or "").upper()
+        if not src or not looks_like_real_station(src):
+            return
+        path = ",".join(p.upper() for p in packet.get("path", []))
+        ts = db.now_iso()
+        heard_by = db.first_heard_by(path)
+        lat, lon = packet.get("latitude"), packet.get("longitude")
+        with self._reg_lock:
+            if lat is not None and lon is not None:
+                old = self._reg_pos.get(src)
+                phg = db._phg_of(line) or (old[2] if old else None)
+                self._reg_pos[src] = (lat, lon, phg, path, ts)
+            if heard_by:
+                key = (ts[:10], heard_by.upper(), src)
+                n, _ = self._reg_links.get(key, (0, ts))
+                self._reg_links[key] = (n + 1, ts)
+
+    def _region_loop(self, stop):
+        last_prune = 0
+        while not stop.wait(self.REGION_FLUSH_S):
+            with self._reg_lock:
+                pos, links = self._reg_pos, self._reg_links
+                self._reg_pos, self._reg_links = {}, {}
+            try:
+                db.region_flush(pos, links)
+                if time.time() - last_prune > 6 * 3600:
+                    db.region_prune()
+                    last_prune = time.time()
+            except Exception:
+                log.exception("[region] erro gravando o resumo da região")
 
     def _handle_line(self, direction, line):
         try:
@@ -571,6 +631,7 @@ class AprsFeeds:
             )
             t.start()
             self._threads.append(t)
+            self._kiss = t
         else:
             log.warning("local_feed desabilitado no config.yaml — sem captura inbound em tempo real")
 
@@ -580,19 +641,39 @@ class AprsFeeds:
                 "outbound-aprsis",
                 ai["host"],
                 ai["port"],
-                ai.get("login_callsign", "N0CALL"),
+                self._is_login(ai),
                 ai.get("passcode", "-1"),
                 aprs_filter=ai.get("filter"),
                 on_line=lambda line: self._handle_line("outbound", line),
             )
             t.start()
             self._threads.append(t)
+            # 2.0.1: segunda conexão, só leitura, com o raio da região (padrão 400 km).
+            # O que chega por ela fica à parte (ver _handle_region), só para o Mapa.
+            region_km = int(ai.get("region_km", 400) or 0)
+            if region_km > 0 and self.digi_lat and self.digi_lon:
+                rt = _AprsIsFeed(
+                    "region-aprsis",
+                    ai["host"],
+                    ai["port"],
+                    # login próprio (ex.: LU6JMF-RG) para não brigar com a conexão principal
+                    (self._is_login(ai).split("-")[0] + "-RG")[:9],
+                    "-1",  # só recebe
+                    aprs_filter=f"r/{self.digi_lat}/{self.digi_lon}/{region_km}",
+                    on_line=self._handle_region,
+                )
+                rt.start()
+                self._threads.append(rt)
+                self._reg_stop = threading.Event()
+                threading.Thread(target=self._region_loop, args=(self._reg_stop,), daemon=True, name="region-flush").start()
         else:
             log.warning("aprs_is desabilitado no config.yaml — sem captura outbound")
 
     def stop(self):
         for t in self._threads:
             t.stop()
+        if getattr(self, "_reg_stop", None):
+            self._reg_stop.set()
 
     def make_message_sender(self):
         msg_cfg = self.config.get("messaging", {})

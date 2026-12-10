@@ -90,7 +90,7 @@ if is_mac:
         info_plist={
             'CFBundleDisplayName': 'APRS Plus',
             'CFBundleName': 'APRS Plus',
-            'CFBundleShortVersionString': '2.0.0',
+            'CFBundleShortVersionString': '2.0.1',
             'LSUIElement': True,
             'NSHighResolutionCapable': True,
         },
